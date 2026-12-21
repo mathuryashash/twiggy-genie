@@ -7,7 +7,8 @@ import { createEvalUser, EvalProfileInput, evalUsersLastMinute } from "@/lib/use
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_EVAL_USERS_PER_MINUTE = 120;
+// Abuse guard only: high enough that a test harness creating a user per task never hits it.
+const MAX_EVAL_USERS_PER_MINUTE = 600;
 
 export async function POST(req: Request) {
   const parsed = EvalProfileInput.safeParse(await readJson(req));

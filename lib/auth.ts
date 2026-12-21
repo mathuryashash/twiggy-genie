@@ -78,9 +78,24 @@ export async function revokeToken(token: string) {
 export async function userFromRequest(req: Request): Promise<{ user: User; token: string } | null> {
   const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
   const cookie = readCookie(req.headers.get("cookie"), SESSION_COOKIE);
+  // Cookie-authenticated writes must come from our own pages (CSRF defence on top of SameSite=Lax).
+  if (!bearer && cookie && !["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) return null;
   const token = bearer ?? cookie;
   const user = await userForToken(token);
   return user && token ? { user, token } : null;
+}
+
+function sameOrigin(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return true; // same-origin fetches from older browsers and non-browser clients send none
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  const allowed = [new URL(req.url).host, req.headers.get("x-forwarded-host"), req.headers.get("host")];
+  return allowed.includes(host);
 }
 
 export function readCookie(header: string | null, name: string): string | undefined {
@@ -98,5 +113,6 @@ export function sessionCookie(token: string): string {
 }
 
 export function clearSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }

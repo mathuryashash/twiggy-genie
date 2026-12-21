@@ -22,21 +22,34 @@ export type LlmEvent =
   | { type: "done"; parts: Part[]; model: string; inputTokens: number; outputTokens: number };
 
 export function models(): string[] {
-  return (process.env.GEMINI_MODELS || "gemini-3.5-flash-lite,gemini-3.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
+  return (process.env.GEMINI_MODELS || "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash")
+    .split(",").map((m) => m.trim()).filter(Boolean);
 }
 
 export class LlmUnavailable extends Error {}
 
+// A model whose DAILY quota is used up is skipped until this time (per server instance), instead of
+// being retried on every call.
+const exhaustedUntil = new Map<string, number>();
+
 // Optional spacing between model calls in this process (LLM_MIN_INTERVAL_MS), to stay under a free-tier
 // requests-per-minute limit during eval runs. 0 (default) = no spacing.
 let nextSlot = 0;
+let pacedMs = 0;
+/** Total time spent waiting for LLM_MIN_INTERVAL_MS spacing (the eval subtracts it from latency). */
+export function pacingWaitMs(): number {
+  return pacedMs;
+}
 async function waitForSlot() {
   const gap = Number(process.env.LLM_MIN_INTERVAL_MS ?? 0);
   if (!gap) return;
   const now = Date.now();
   const at = Math.max(now, nextSlot);
   nextSlot = at + gap;
-  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+  if (at > now) {
+    pacedMs += at - now;
+    await new Promise((r) => setTimeout(r, at - now));
+  }
 }
 
 /** Stream one model step. Yields text deltas, then one "done" with the full parts (incl. function calls). */
@@ -63,7 +76,9 @@ export async function* generate(opts: {
   const deadline = Date.now() + Number(process.env.LLM_RETRY_BUDGET_MS ?? 20000);
   let lastError = "";
   for (let round = 0; ; round++) {
-    for (const model of models()) {
+    const usable = models().filter((m) => (exhaustedUntil.get(m) ?? 0) < Date.now());
+    if (!usable.length) break;
+    for (const model of usable) {
       let res: Response;
       await waitForSlot();
       try {
@@ -78,7 +93,8 @@ export async function* generate(opts: {
       }
       if (res.status === 429 || res.status >= 500) {
         lastError = `${model} HTTP ${res.status}`;
-        await res.body?.cancel().catch(() => {});
+        const text = await res.text().catch(() => "");
+        if (res.status === 429 && /PerDay/i.test(text)) exhaustedUntil.set(model, Date.now() + 60 * 60 * 1000);
         continue;
       }
       if (!res.ok || !res.body) throw new Error(`Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);

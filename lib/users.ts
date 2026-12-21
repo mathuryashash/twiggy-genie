@@ -15,8 +15,21 @@ const city = z
     return n ?? "";
   });
 
-const diet = z.preprocess((v) => (typeof v === "string" ? v.toLowerCase().replace(/[-_ ]/g, "") : v),
-  z.enum(["veg", "eggetarian", "jain", "nonveg"]));
+// Accepts the four brief values plus common spellings: "Veg", "vegetarian", "non-veg", "Non Vegetarian", "egg".
+const DIET_ALIASES: Record<string, string> = {
+  vegetarian: "veg", purevegetarian: "veg", pureveg: "veg",
+  nonvegetarian: "nonveg", nv: "nonveg",
+  egg: "eggetarian", eggitarian: "eggetarian", ovovegetarian: "eggetarian",
+};
+const diet = z.preprocess((v) => {
+  if (typeof v !== "string") return v;
+  const key = v.toLowerCase().replace(/[-_ ]/g, "");
+  return DIET_ALIASES[key] ?? key;
+}, z.enum(["veg", "eggetarian", "jain", "nonveg"]));
+
+// A missing or null budget falls back to the default (500) instead of failing.
+const budget = (min: number) =>
+  z.preprocess((v) => (v === null || v === "" ? undefined : v), z.coerce.number().int().min(min).max(100000).default(500));
 
 export const ProfileInput = z.object({
   name: z.string().max(80).default(""),
@@ -24,7 +37,17 @@ export const ProfileInput = z.object({
   city,
   diet,
   allergens: z.array(z.string().max(40)).max(20).default([]).transform(normalizeAllergens),
-  budget: z.coerce.number().int().min(50).max(100000).default(500),
+  budget: budget(50),
+});
+
+/** PUT /api/me: every field optional; fields that are left out keep their current value. */
+export const ProfileUpdate = z.object({
+  name: z.string().max(80).optional(),
+  address: z.string().max(200).optional(),
+  city: city.optional(),
+  diet: diet.optional(),
+  allergens: z.array(z.string().max(40)).max(20).transform(normalizeAllergens).optional(),
+  budget: z.coerce.number().int().min(50).max(100000).optional(),
 });
 
 export const SignupInput = ProfileInput.extend({
@@ -37,7 +60,7 @@ export const EvalProfileInput = z.object({
   diet,
   allergens: z.array(z.string().max(40)).max(20).default([]).transform(normalizeAllergens),
   city,
-  budget: z.coerce.number().int().min(1).max(100000).default(500),
+  budget: budget(1),
 });
 
 export async function createUser(input: z.infer<typeof SignupInput>): Promise<User> {
@@ -63,13 +86,16 @@ export async function createEvalUser(input: z.infer<typeof EvalProfileInput>): P
   return rows[0];
 }
 
-export async function updateProfile(userId: number, input: z.infer<typeof ProfileInput>): Promise<User> {
+export async function updateProfile(current: User, patch: z.infer<typeof ProfileUpdate>): Promise<User> {
   const db = await getDb();
-  const c = CITY_CENTRES[input.city];
+  const next = { ...current, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) } as User;
+  const c = CITY_CENTRES[next.city];
+  // A cart from the old city can't be delivered to the new one.
+  if (next.city !== current.city) await db.query("DELETE FROM cart_items WHERE user_id = $1", [current.id]);
   const rows = await db.query<User>(
     `UPDATE users SET name = $2, address = $3, city = $4, lat = $5, lng = $6, diet = $7, allergens = $8, budget = $9
       WHERE id = $1 RETURNING ${USER_COLUMNS}`,
-    [userId, input.name, input.address, input.city, c.lat, c.lng, input.diet, input.allergens, input.budget],
+    [current.id, next.name, next.address, next.city, c.lat, c.lng, next.diet, next.allergens, next.budget],
   );
   return rows[0];
 }

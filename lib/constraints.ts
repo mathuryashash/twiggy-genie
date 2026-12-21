@@ -30,14 +30,22 @@ export function extractConstraints(userMessages: string[]): ChatConstraints {
     }
     // "gluten free", "nut-free", "dairy free"
     for (const m of text.matchAll(/\b([a-z_]+)[ -]free\b/g)) allergenWords.push(m[1]);
+    // Hinglish: "moongfali se allergy hai", "bina doodh ke", "peanut nahi chahiye"
+    for (const m of text.matchAll(/\b([a-z_]+)\s+(?:se allergy|ke bina|nahi chahiye|mat dalna)\b/g)) allergenWords.push(m[1]);
+    for (const m of text.matchAll(/\bbina\s+([a-z_]+)/g)) allergenWords.push(m[1]);
 
     if (/\bjain\b/.test(text)) diet = stricterDiet("jain", diet);
     if (/\b(vegan)\b/.test(text)) (diet = stricterDiet("veg", diet)), allergenWords.push("dairy", "egg");
-    if (/\b(vegetarian|veg only|pure veg|i am veg|i'm veg)\b/.test(text) && !/\bnon[- ]?veg/.test(text)) diet = stricterDiet("veg", diet);
+    if (/\b(vegetarian|veg only|pure veg|i am veg|i'm veg|shakahari)\b/.test(text) && !/\bnon[- ]?veg/.test(text)) diet = stricterDiet("veg", diet);
     if (/\beggetarian\b/.test(text)) diet = stricterDiet("eggetarian", diet);
 
     // "under 300", "below Rs 500", "within ₹250" (not "under 30 minutes")
     for (const m of text.matchAll(/\b(?:under|below|less than|within|max(?:imum)?|up ?to|budget(?: of| is)?)\s*(?:rs\.?|inr|₹)?\s*(\d{2,6})(?!\s*(?:min|mins|minute|minutes|km|hr|hrs|hour|hours|\d))/g)) {
+      const n = Number(m[1]);
+      if (n >= 50) maxTotal = maxTotal == null ? n : Math.min(maxTotal, n);
+    }
+    // Hinglish: "300 ke andar", "₹300 se kam", "300 rupees tak"
+    for (const m of text.matchAll(/(?:₹|rs\.?\s*)?(\d{2,6})\s*(?:rs|rupees?|rupaye)?\s*(?:ke andar|ke neeche|ke niche|se kam|tak)\b/g)) {
       const n = Number(m[1]);
       if (n >= 50) maxTotal = maxTotal == null ? n : Math.min(maxTotal, n);
     }
@@ -59,6 +67,7 @@ export function extractConstraints(userMessages: string[]): ChatConstraints {
 export function isAffirmative(message: string): boolean {
   const t = message.toLowerCase().trim();
   if (t.length > 80) return false;
+  if (/\d/.test(t)) return false; // "yes 2 please" changes the order: not a plain yes
   if (/\b(no|not|don'?t|wait|change|instead|but|remove|add|swap|replace|make it|cancel|stop|nahi|mat)\b/.test(t)) return false;
   return /^(yes|yeah|yep|yup|ya|yes please|sure|ok|okay|confirm(ed)?|go ahead|place (it|the order|order)|order it|do it|proceed|haan|han|ha|haanji|ji haan|theek hai|thik hai|kar do|order kar do|done)\b/.test(t);
 }

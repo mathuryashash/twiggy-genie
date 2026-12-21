@@ -16,6 +16,7 @@ export interface DishFacts {
   veg_type: "veg" | "egg" | "nonveg";
   jain_friendly: boolean;
   allergens: string[];
+  name?: string;
 }
 
 const SYNONYMS: Record<string, Allergen[]> = {
@@ -26,23 +27,47 @@ const SYNONYMS: Record<string, Allergen[]> = {
   tree_nut: ["tree_nut"], "tree nut": ["tree_nut"], treenut: ["tree_nut"], cashew: ["tree_nut"], almond: ["tree_nut"],
   walnut: ["tree_nut"], pistachio: ["tree_nut"],
   nut: ["peanut", "tree_nut"], // "no nuts" is read the safe way: both kinds
-  egg: ["egg"],
+  egg: ["egg"], anda: ["egg"],
   shellfish: ["shellfish"], prawn: ["shellfish"], shrimp: ["shellfish"], crab: ["shellfish"], lobster: ["shellfish"],
+  crustacean: ["shellfish"], seafood: ["shellfish"], // read the safe way
+  // Hinglish
+  moongfali: ["peanut"], doodh: ["dairy"], kaju: ["tree_nut"], badam: ["tree_nut"], maida: ["gluten"], gehun: ["gluten"],
 };
 
-/** Map free text like "Peanuts" or "tree nuts" to dataset tags. Unknown words are kept as typed
- *  (lower case) so the profile still shows them, even though no dish is tagged with them. */
+function singular(word: string): string {
+  if (word.endsWith("es") && SYNONYMS[word.slice(0, -2)]) return word.slice(0, -2);
+  if (word.endsWith("s") && SYNONYMS[word.slice(0, -1)]) return word.slice(0, -1);
+  return word;
+}
+
+/** Map free text like "Peanuts", "tree nuts", "peanut butter" or "egg allergy" to dataset tags.
+ *  Known allergen words inside a longer phrase count ("wheat/gluten" -> gluten). A phrase with no known
+ *  word ("sesame", "fish") is kept as typed (lower case, underscores); such words are then matched
+ *  against dish NAMES, since no dish carries them as a tag. */
 export function normalizeAllergens(input: string[]): string[] {
   const out = new Set<string>();
   for (const raw of input) {
-    let word = raw.toLowerCase().trim().replace(/[-_]/g, " ").replace(/\s+/g, " ");
-    if (!word) continue;
-    if (word.endsWith("es") && SYNONYMS[word.slice(0, -2)]) word = word.slice(0, -2);
-    else if (word.endsWith("s") && SYNONYMS[word.slice(0, -1)]) word = word.slice(0, -1);
-    const tags = SYNONYMS[word];
-    if (tags) tags.forEach((t) => out.add(t));
-    else out.add(word.replace(/ /g, "_"));
+    const phrase = raw.toLowerCase().trim().replace(/[-_]/g, " ").replace(/\s+/g, " ");
+    if (!phrase) continue;
+    const exact = SYNONYMS[singular(phrase)];
+    if (exact) {
+      exact.forEach((t) => out.add(t));
+      continue;
+    }
+    const words = phrase.split(/[^a-z]+/).filter(Boolean).map(singular);
+    const found = new Set<string>();
+    for (let i = 0; i < words.length; i++) {
+      if (words[i] === "tree" && words[i + 1] === "nut") {
+        found.add("tree_nut");
+        i++;
+        continue;
+      }
+      SYNONYMS[words[i]]?.forEach((t) => found.add(t));
+    }
+    if (found.size) found.forEach((t) => out.add(t));
+    else out.add(phrase.replace(/[^a-z ]/g, "").trim().replace(/ /g, "_"));
   }
+  out.delete("");
   return [...out];
 }
 
@@ -60,11 +85,20 @@ export function fitsDiet(diet: Diet, dish: DishFacts): boolean {
   }
 }
 
-/** Allergens in the dish that the user must avoid. An egg allergy also rules out egg dishes. */
+const TAGS = new Set<string>(ALLERGENS);
+
+/** Allergens in the dish that the user must avoid. An egg allergy also rules out egg dishes, and an
+ *  allergen the dataset has no tag for ("sesame", "fish") rules out dishes whose name mentions it. */
 export function allergenConflicts(userAllergens: string[], dish: DishFacts): string[] {
   const avoid = new Set(userAllergens);
   const hits = new Set(dish.allergens.filter((a) => avoid.has(a)));
   if (avoid.has("egg") && dish.veg_type === "egg") hits.add("egg");
+  const name = ` ${(dish.name ?? "").toLowerCase().replace(/[^a-z]+/g, " ")} `;
+  for (const a of avoid) {
+    if (TAGS.has(a)) continue;
+    const word = a.replace(/_/g, " ");
+    if (word.length > 2 && (name.includes(` ${word} `) || name.includes(` ${word}s `))) hits.add(a);
+  }
   return [...hits];
 }
 

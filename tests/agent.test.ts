@@ -36,6 +36,8 @@ async function turn(user: any, token: string, history: { role: "user" | "assista
   return events;
 }
 
+const textOf = (events: any[]) => events.filter((e) => e.type === "text").map((e) => e.text).join("");
+
 async function safeDish(city: string) {
   return (await db.query(
     "SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city=$1 AND r.is_open AND d.veg_type='veg' AND d.allergens='{}' AND d.price < 300 ORDER BY d.id LIMIT 1",
@@ -69,17 +71,25 @@ describe("Genie guards", () => {
     script.push({ parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
     const t1 = await turn(user, token, [{ role: "user", text: "get me something veg" }]);
     const id = t1.find((e) => e.type === "preview").preview.confirmation_id;
+    // The model's reply skipped the total, so Genie appended the full preview text itself.
+    const shown = textOf(t1);
+    expect(shown).toMatch(/Total ₹\d+.*Shall I place this order\?/s);
     await new Promise((r) => setTimeout(r, 5));
 
     // "no" is not a yes
     script.push({ parts: [fc("place_order", { confirmation_id: id })] }, { parts: [{ text: "Okay, not ordering." }] });
-    const t2 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: "Shall I place it?" }, { role: "user", text: "no wait" }]);
+    const t2 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: shown }, { role: "user", text: "no wait" }]);
     expect(t2.some((e) => e.type === "blocked" && e.name === "place_order")).toBe(true);
 
+    // a yes to a message that did not show this preview is not a yes to this preview
+    script.push({ parts: [fc("place_order", { confirmation_id: id })] }, { parts: [{ text: "Let me show it again." }] });
+    const t3 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: "Want a drink too?" }, { role: "user", text: "yes" }]);
+    expect(t3.find((e) => e.type === "blocked" && e.name === "place_order")?.reason).toMatch(/not an answer to this/);
+
     script.push({ parts: [fc("place_order", { confirmation_id: id })] }, { parts: [{ text: "Ordered!" }] });
-    const t3 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: "Shall I place it?" }, { role: "user", text: "yes" }]);
-    expect(t3.find((e) => e.type === "order")?.order.status).toBe("PLACED");
-    expect(t3.at(-1)).toMatchObject({ type: "done", tool_calls: 1 });
+    const t4 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: shown }, { role: "user", text: "yes" }]);
+    expect(t4.find((e) => e.type === "order")?.order.status).toBe("PLACED");
+    expect(t4.at(-1)).toMatchObject({ type: "done", tool_calls: 1 });
   });
 
   it("enforces allergens and budget the user stated in chat, beyond the profile", async () => {
@@ -103,13 +113,15 @@ describe("Genie guards", () => {
     const t1 = await turn(user, token, [{ role: "user", text: `order ${qty} for the office` }]);
     const id = t1.find((e) => e.type === "preview").preview.confirmation_id;
     await new Promise((r) => setTimeout(r, 5));
-    const h = [{ role: "user" as const, text: `order ${qty} for the office` }, { role: "assistant" as const, text: "Shall I place it?" }, { role: "user" as const, text: "yes" }];
-    script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Are you sure?" }] });
+    const h = [{ role: "user" as const, text: `order ${qty} for the office` }, { role: "assistant" as const, text: textOf(t1) }, { role: "user" as const, text: "yes" }];
+    script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Hmm." }] });
     const t2 = await turn(user, token, h);
     expect(t2.find((e) => e.type === "blocked")?.reason).toMatch(/Ask the user once more/);
+    // The model's reply forgot the amount, so Genie asked the amount question itself.
+    expect(textOf(t2)).toMatch(/The total is ₹\d+, which is above ₹2000\. Are you sure/);
     await new Promise((r) => setTimeout(r, 5));
     script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Placed." }] });
-    const t3 = await turn(user, token, [...h, { role: "assistant", text: "Are you sure?" }, { role: "user", text: "yes" }]);
+    const t3 = await turn(user, token, [...h, { role: "assistant", text: textOf(t2) }, { role: "user", text: "yes" }]);
     expect(t3.find((e) => e.type === "order")?.order.total).toBeGreaterThan(2000);
   });
 

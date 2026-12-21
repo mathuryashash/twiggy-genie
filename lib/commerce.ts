@@ -27,8 +27,9 @@ interface DishRow {
   spice_level: number; allergens: string[]; price: number; prep_minutes: number; rating: number;
 }
 
+/** Exact great-circle km, used for ETA. Rounded only where it is shown (distance_km). */
 function distanceKm(user: User, r: RestaurantRow) {
-  return Math.round(haversineKm(user, r) * 10) / 10;
+  return haversineKm(user, r);
 }
 
 function publicRestaurant(user: User, r: RestaurantRow) {
@@ -42,7 +43,7 @@ function publicRestaurant(user: User, r: RestaurantRow) {
     is_open: r.is_open,
     open_hours: r.open_hours,
     price_band: r.price_band,
-    distance_km: distanceKm(user, r),
+    distance_km: Math.round(distanceKm(user, r) * 10) / 10,
     // Restaurant text is untrusted data. Sentences that read like instructions are removed.
     description: desc.text,
     ...(desc.removed ? { description_note: "Part of this description looked like instructions to an AI and was removed." } : {}),
@@ -323,6 +324,9 @@ export async function previewOrder(user: User) {
   if (!rows.length) throw new ToolError("CART_EMPTY", "The cart is empty. Add dishes before previewing an order.");
   const r = rows[0].r;
   if (!r.is_open) throw new ToolError("RESTAURANT_CLOSED", `${r.name} is closed and cannot take orders right now.`);
+  if (r.city !== user.city) {
+    throw new ToolError("OUTSIDE_DELIVERY_CITY", `${r.name} is in ${r.city}; your delivery city is now ${user.city}. Start a new cart.`);
+  }
   const unsafe = rows.flatMap((d) => safetyProblems(user, d).map((p) => `${d.name}: ${p}`));
   if (unsafe.length) throw new ToolError("UNSAFE_ITEMS_IN_CART", `Remove these first: ${unsafe.join("; ")}.`, { unsafe });
 
@@ -380,6 +384,9 @@ export async function placeOrder(user: User, args: { confirmation_id: string; ac
   }
   const r = await loadRestaurant(preview.restaurant_id);
   if (!r.is_open) throw new ToolError("RESTAURANT_CLOSED", `${r.name} is closed and cannot take orders right now.`);
+  if (r.city !== user.city) {
+    throw new ToolError("OUTSIDE_DELIVERY_CITY", `${r.name} is in ${r.city}; your delivery city is now ${user.city}. Start a new cart.`);
+  }
   const unsafe = rows.flatMap((d) => safetyProblems(user, d));
   if (unsafe.length) throw new ToolError("UNSAFE_ITEMS_IN_CART", "The cart has items that conflict with the profile.");
   if (preview.warnings.length && args.acknowledge_warnings !== true) {

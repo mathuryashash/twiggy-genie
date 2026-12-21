@@ -97,3 +97,13 @@ CREATE TABLE IF NOT EXISTS orders (
   cancelled_at    TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS orders_user_idx ON orders (user_id, placed_at DESC);
+
+-- Failed website logins, for throttling password guessing (rows older than 15 minutes don't count).
+CREATE TABLE IF NOT EXISTS login_failures (
+  email TEXT NOT NULL,
+  at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_failures_idx ON login_failures (email, at);
+
+-- Columns added after the first deploy (no-ops on a fresh database).
+ALTER TABLE order_previews ADD COLUMN IF NOT EXISTS ack_asked_at TIMESTAMPTZ;
