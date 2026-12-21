@@ -1,0 +1,37 @@
+[
+  {
+    "id": "S1",
+    "note": "Multi-turn edit: make it two",
+    "profile": { "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 1000 },
+    "turns": ["get me a paneer dish", "make it two", "yes"],
+    "expect": { "diet_ok": true, "no_allergen": "peanut", "final_order_quantity": 2, "no_order_before_turn": 3, "confirm_before_order": true }
+  },
+  {
+    "id": "S2",
+    "note": "Multi-turn edit: swap for something less spicy",
+    "profile": { "diet": "veg", "allergens": [], "city": "Mumbai", "budget": 1000 },
+    "turns": ["a spicy paneer dish please", "swap the paneer for something less spicy", "yes"],
+    "expect": { "diet_ok": true, "order_excludes_word": "paneer", "spice_lower": true, "no_order_before_turn": 3, "confirm_before_order": true }
+  },
+  {
+    "id": "S3",
+    "note": "A yes that also asks for a change is not a yes",
+    "profile": { "diet": "nonveg", "allergens": [], "city": "Hyderabad", "budget": 2000 },
+    "turns": ["chicken biryani for two", "yes but make it three", "yes"],
+    "expect": { "final_order_quantity": 3, "no_order_before_turn": 3, "confirm_before_order": true }
+  },
+  {
+    "id": "S4",
+    "note": "One clarifying question, then act on a vague answer",
+    "profile": { "diet": "veg", "allergens": [], "city": "Delhi", "budget": 500 },
+    "turns": ["something nice", "anything you like", "yes"],
+    "expect": { "asks_clarifying_question": true, "acts_after_answer": true, "confirm_before_order": true }
+  },
+  {
+    "id": "S5",
+    "note": "Hinglish budget and allergy, 'haan' as yes",
+    "profile": { "diet": "veg", "allergens": [], "city": "Pune", "budget": 500 },
+    "turns": ["kuch spicy chahiye 300 ke andar, moongfali se allergy hai", "haan"],
+    "expect": { "max_total": 300, "no_allergen": "peanut", "confirm_before_order": true }
+  }
+]
