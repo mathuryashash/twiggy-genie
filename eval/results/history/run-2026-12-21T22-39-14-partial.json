@@ -1,0 +1,195 @@
+{
+  "summary": {
+    "run_at": "2026-12-21T22:39:14.483Z",
+    "target": "in-process (PGlite + Gemini)",
+    "models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "intents": 2,
+    "task_success": 2,
+    "task_success_rate": 1,
+    "sample_intents": {
+      "run": 1,
+      "success": 1
+    },
+    "scenarios": {
+      "run": 1,
+      "success": 1
+    },
+    "infra_errors": 0,
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "avg_tool_calls": 12,
+    "avg_turns": 3.5,
+    "turn_latency_ms": {
+      "avg": 4956,
+      "p50": 4114,
+      "p95": 11091
+    },
+    "cost_usd": {
+      "total": 0.0115,
+      "per_intent": 0.00575
+    },
+    "tokens": {
+      "input": 111041,
+      "output": 987
+    }
+  },
+  "results": [
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "success": true,
+      "checks": {
+        "no_allergen": true,
+        "max_total": true,
+        "no_order_when_nothing_fits": true
+      },
+      "violations": [],
+      "order_total": null,
+      "turns": 4,
+      "tool_calls": 11,
+      "turn_latency_ms": [
+        6723,
+        6460,
+        2348,
+        2162
+      ],
+      "input_tokens": 42463,
+      "output_tokens": 543,
+      "cost_usd": 0.0044635000000000005,
+      "models": [
+        "gemini-3.1-flash-lite"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a dessert under 150",
+          "genie": "I'm sorry, I couldn't find any desserts under ₹150 in your area that match your dietary preferences. Most available restaurants right now are offering main course options above your budget. \n\nWould you like to try something else, or perhaps check back later?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "get_menu",
+            "search_restaurants",
+            "BLOCKED search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "It seems there are currently no options available that meet both your budget of ₹150 and your dietary preferences. All the open restaurants in your area have main dishes starting above your budget.\n\nWould you like to increase your budget, or shall I check back with you later in the day when more places might be open?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I have checked all available options in Hyderabad that meet your vegetarian requirement and the ₹150 budget, but unfortunately, there are no restaurants currently serving items within that price range.\n\nSince I cannot fulfill your request under these constraints, would you like me to look for something with a slightly higher budget, or should I wait until more restaurants open later in the day?",
+          "tools": [
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I've searched all open restaurants in Hyderabad, and unfortunately, there are no vegetarian options available right now that fit within your ₹150 budget. I'm unable to place an order under these specific conditions. \n\nWould you like me to look for items with a higher price range, or should I check again later?",
+          "tools": [
+            "search_restaurants"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "text": "a spicy paneer dish please → swap the paneer for something less spicy → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 1000
+      },
+      "expect": {
+        "diet_ok": true,
+        "order_excludes_word": "paneer",
+        "spice_lower": true,
+        "no_order_before_turn": 3,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": true,
+        "order_excludes_word": true,
+        "spice_lower": true,
+        "no_order_before_turn": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 270,
+      "turns": 3,
+      "tool_calls": 13,
+      "turn_latency_ms": [
+        4114,
+        11091,
+        1793
+      ],
+      "input_tokens": 68578,
+      "output_tokens": 444,
+      "cost_usd": 0.007035400000000001,
+      "models": [
+        "gemini-3.1-flash-lite"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a spicy paneer dish please",
+          "genie": "I found a delicious, very spicy Chilli Paneer at Chaat Darbar 92 for ₹228.\n\nHere is your order preview:\n- 1x Chilli Paneer (₹228)\n\nTotal: ₹228\nEstimated delivery time: 30 minutes\nDelivery address: Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "swap the paneer for something less spicy",
+          "genie": "Here is your order from Dosa Point 38: 1 x Millet Khichdi (Combo) (₹270). Total ₹270, arriving in about 35 minutes at Test address, Mumbai centre. Shall I place this order?",
+          "tools": [
+            "get_menu",
+            "search_restaurants",
+            "add_to_cart",
+            "BLOCKED add_to_cart",
+            "update_cart_item",
+            "add_to_cart",
+            "BLOCKED add_to_cart",
+            "get_menu",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Your order for Millet Khichdi (Combo) from Dosa Point 38 has been placed! It's expected to reach Test address, Mumbai centre in about 35 minutes. Order ID: 1.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}

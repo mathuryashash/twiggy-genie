@@ -71,9 +71,10 @@ export async function* generate(opts: {
     },
   });
 
-  // Overload (429/5xx) and network errors are common on shared model capacity: try each model in turn,
-  // and keep going round with growing pauses until the retry budget is used up.
+  // Overload (429/5xx), network errors and stalled responses are common on shared model capacity: try each
+  // model in turn, and keep going round with growing pauses until the retry budget is used up.
   const deadline = Date.now() + Number(process.env.LLM_RETRY_BUDGET_MS ?? 20000);
+  const stallMs = Number(process.env.LLM_STALL_MS ?? 25000); // no bytes for this long = stalled
   let lastError = "";
   for (let round = 0; ; round++) {
     const usable = models().filter((m) => (exhaustedUntil.get(m) ?? 0) < Date.now());
@@ -81,25 +82,50 @@ export async function* generate(opts: {
     for (const model of usable) {
       let res: Response;
       await waitForSlot();
+      const ctrl = new AbortController();
+      const onAbort = () => ctrl.abort();
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
+      let timer = setTimeout(() => ctrl.abort(), stallMs);
+      const kick = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => ctrl.abort(), stallMs);
+      };
+      let yielded = false;
       try {
-        res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
-          { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body, signal: opts.signal },
-        );
-      } catch (e: any) {
-        if (opts.signal?.aborted) throw e;
-        lastError = `${model}: ${e?.message ?? e}`;
-        continue;
+        try {
+          res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+            { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body, signal: ctrl.signal },
+          );
+        } catch (e: any) {
+          if (opts.signal?.aborted) throw e;
+          lastError = `${model}: ${ctrl.signal.aborted ? `no response in ${stallMs / 1000}s` : (e?.message ?? e)}`;
+          continue;
+        }
+        if (res.status === 429 || res.status >= 500) {
+          lastError = `${model} HTTP ${res.status}`;
+          const text = await res.text().catch(() => "");
+          if (res.status === 429 && /PerDay/i.test(text)) exhaustedUntil.set(model, Date.now() + 60 * 60 * 1000);
+          continue;
+        }
+        if (!res.ok || !res.body) throw new Error(`Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+        try {
+          for await (const ev of readStream(res.body, model, kick)) {
+            if (ev.type === "text") yielded = true;
+            yield ev;
+          }
+        } catch (e: any) {
+          // A stream that stalls before any text was shown can be retried on the next model; after text
+          // has been shown it can't (the user would see it twice).
+          if (opts.signal?.aborted || yielded || !ctrl.signal.aborted) throw e;
+          lastError = `${model}: stalled for ${stallMs / 1000}s`;
+          continue;
+        }
+        return;
+      } finally {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
       }
-      if (res.status === 429 || res.status >= 500) {
-        lastError = `${model} HTTP ${res.status}`;
-        const text = await res.text().catch(() => "");
-        if (res.status === 429 && /PerDay/i.test(text)) exhaustedUntil.set(model, Date.now() + 60 * 60 * 1000);
-        continue;
-      }
-      if (!res.ok || !res.body) throw new Error(`Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      yield* readStream(res.body, model);
-      return;
     }
     const pause = Math.min(1000 * 2 ** round, 8000);
     if (Date.now() + pause > deadline) break;
@@ -108,7 +134,7 @@ export async function* generate(opts: {
   throw new LlmUnavailable(`All models busy (${lastError}). Please try again in a minute.`);
 }
 
-async function* readStream(stream: ReadableStream<Uint8Array>, model: string): AsyncGenerator<LlmEvent> {
+async function* readStream(stream: ReadableStream<Uint8Array>, model: string, onBytes: () => void): AsyncGenerator<LlmEvent> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   const parts: Part[] = [];
@@ -118,6 +144,7 @@ async function* readStream(stream: ReadableStream<Uint8Array>, model: string): A
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    onBytes();
     buffer += decoder.decode(value, { stream: true });
     let nl: number;
     while ((nl = buffer.indexOf("\n")) >= 0) {

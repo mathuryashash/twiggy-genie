@@ -1,0 +1,173 @@
+{
+  "summary": {
+    "run_at": "2026-12-21T22:33:02.715Z",
+    "target": "in-process (PGlite + Gemini)",
+    "models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "intents": 2,
+    "task_success": 1,
+    "task_success_rate": 0.5,
+    "sample_intents": {
+      "run": 1,
+      "success": 1
+    },
+    "scenarios": {
+      "run": 1,
+      "success": 0
+    },
+    "infra_errors": 0,
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "avg_tool_calls": 9,
+    "avg_turns": 2.5,
+    "turn_latency_ms": {
+      "avg": 4779,
+      "p50": 5280,
+      "p95": 7899
+    },
+    "cost_usd": {
+      "total": 0.0065,
+      "per_intent": 0.00326
+    },
+    "tokens": {
+      "input": 61904,
+      "output": 809
+    }
+  },
+  "results": [
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "success": true,
+      "checks": {
+        "no_allergen": true,
+        "max_total": true,
+        "no_order_when_nothing_fits": true
+      },
+      "violations": [],
+      "order_total": null,
+      "turns": 2,
+      "tool_calls": 7,
+      "turn_latency_ms": [
+        7899,
+        3028
+      ],
+      "input_tokens": 19383,
+      "output_tokens": 310,
+      "cost_usd": 0.0020623000000000004,
+      "models": [
+        "gemini-3.1-flash-lite"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a dessert under 150",
+          "genie": "It is very early (4:03 am) and unfortunately, no restaurants are currently offering desserts under ₹150 in your area. Most places are currently closed. Would you like me to check again in a few hours?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "BLOCKED search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I apologize, but as it is currently 4:03 am and my search shows no restaurants are open that offer items under ₹150, I cannot place an order for you right now. Please check back later in the morning once more restaurants have opened.",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "text": "a spicy paneer dish please → swap the paneer for something less spicy → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 1000
+      },
+      "expect": {
+        "diet_ok": true,
+        "order_excludes_word": "paneer",
+        "spice_lower": true,
+        "no_order_before_turn": 3,
+        "confirm_before_order": true
+      },
+      "success": false,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": true,
+        "order_excludes_word": false,
+        "spice_lower": true,
+        "no_order_before_turn": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 270,
+      "turns": 3,
+      "tool_calls": 11,
+      "turn_latency_ms": [
+        5280,
+        5614,
+        2075
+      ],
+      "input_tokens": 42521,
+      "output_tokens": 499,
+      "cost_usd": 0.004451700000000001,
+      "models": [
+        "gemini-3.1-flash-lite"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a spicy paneer dish please",
+          "genie": "I've added a highly-rated Chilli Paneer (spice level 5) from Chaat Darbar 92 to your cart.\n\n**Order Preview:**\n*   1x Chilli Paneer (₹228)\n*   **Total:** ₹228\n*   **ETA:** 30 minutes\n*   **Address:** Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "swap the paneer for something less spicy",
+          "genie": "I've swapped the Chilli Paneer for a milder Paneer Tikka Salad (Large, spice level 1) from Dragon Point 62.\n\n**Order Preview:**\n*   1x Paneer Tikka Salad (Large) (₹270)\n*   **Total:** ₹270\n*   **ETA:** 26 minutes\n*   **Address:** Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "update_cart_item",
+            "view_cart",
+            "update_cart_item",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Your Paneer Tikka Salad (Large) from Dragon Point 62 has been ordered. It should arrive at your address in about 26 minutes. Enjoy!",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}

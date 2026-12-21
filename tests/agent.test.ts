@@ -46,6 +46,24 @@ async function safeDish(city: string) {
 }
 
 describe("Genie guards", () => {
+  it("after 'swap the paneer', won't add another paneer dish but will add something else", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Mumbai" });
+    const paneer = (await db.query(
+      "SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Mumbai' AND r.is_open AND d.veg_type='veg' AND d.name ILIKE '%paneer%' ORDER BY d.id LIMIT 1",
+    ))[0].id as string;
+    const other = (await db.query(
+      "SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Mumbai' AND r.is_open AND d.veg_type='veg' AND d.allergens='{}' AND d.name NOT ILIKE '%paneer%' ORDER BY d.id LIMIT 1",
+    ))[0].id as string;
+    script.push({ parts: [fc("add_to_cart", { dish_id: paneer, replace_cart: true })] }, { parts: [fc("add_to_cart", { dish_id: other, replace_cart: true })] }, { parts: [{ text: "Swapped." }] });
+    const events = await turn(user, token, [
+      { role: "user", text: "a spicy paneer dish" },
+      { role: "assistant", text: "Chilli Paneer, ₹228. Shall I place this order?" },
+      { role: "user", text: "swap the paneer for something less spicy" },
+    ]);
+    expect(events.find((e) => e.type === "blocked")?.reason).toMatch(/swap out the paneer/);
+    expect(events.filter((e) => e.type === "tool_result" && e.name === "add_to_cart" && e.ok)).toHaveLength(1);
+  });
+
   it("blocks place_order in the same turn as preview_order, even if the model tries", async () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
     const dish = await safeDish("Bengaluru");

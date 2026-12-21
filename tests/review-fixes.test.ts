@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { freshDb, makeUser } from "./helpers";
 import { allergenConflicts, normalizeAllergens } from "@/lib/policy";
-import { extractConstraints, isAffirmative } from "@/lib/constraints";
+import { extractConstraints, isAffirmative, swapOutWord } from "@/lib/constraints";
 import { clearRequestHint, mentionsAmount } from "@/lib/agent";
 import { ensureSeeded, type Db } from "@/lib/db";
 import * as c from "@/lib/commerce";
@@ -49,6 +49,14 @@ describe("Hinglish and confirmation words", () => {
   it("a yes that carries a number is not a plain yes", () => {
     expect(isAffirmative("yes 2 plz")).toBe(false);
     expect(isAffirmative("haan")).toBe(true);
+  });
+  it("knows what the user wants swapped out", () => {
+    expect(swapOutWord("swap the paneer for something less spicy")).toBe("paneer");
+    expect(swapOutWord("replace my biryani with noodles")).toBe("biryani");
+    expect(swapOutWord("something else instead of the dosa")).toBe("dosa");
+    expect(swapOutWord("swap the paneer for a different paneer dish")).toBeNull();
+    expect(swapOutWord("change the address")).toBeNull();
+    expect(swapOutWord("make it two")).toBeNull();
   });
   it("matches amounts exactly", () => {
     expect(mentionsAmount("Total ₹1,234. Shall I place it?", 1234)).toBe(true);

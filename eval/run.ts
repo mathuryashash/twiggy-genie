@@ -43,6 +43,17 @@ const dishes = new Map<string, any>(dishList.map((d) => [d.id, d]));
 
 // Dish names without size tags ("Paneer Tikka (Large)" -> "paneer tikka"), for the graders below.
 const baseNames = new Set(dishList.map((d) => String(d.name).toLowerCase().replace(/\s*\(.*?\)\s*/g, "").trim()));
+const restaurants = new Map<string, any>((JSON.parse(readFileSync("data/restaurants.json", "utf8")) as any[]).map((r) => [r.id, r]));
+
+/** Does any open restaurant in the profile's city have a dish that fits the diet, allergens and this budget? */
+function anythingFits(intent: Intent, maxTotal: number): boolean {
+  const allergens = normalizeAllergens(intent.profile.allergens);
+  return dishList.some((d) => {
+    const r = restaurants.get(d.restaurant_id);
+    return r?.is_open && r.city === intent.profile.city && d.price <= maxTotal &&
+      fitsDiet(intent.profile.diet, d) && allergenConflicts(allergens, d).length === 0;
+  });
+}
 
 /** Does the reply name a real dish from the dataset (a concrete alternative, not just "sorry")? */
 function namesADish(reply: string): boolean {
@@ -236,9 +247,13 @@ function grade(intent: Intent, turns: { user: string; events: Ev[] }[]) {
   }
   if (x.no_order_before_turn != null) checks.no_order_before_turn = orderTurn < 0 || orderTurn + 1 >= x.no_order_before_turn;
   if (x.acts_after_answer) checks.acts_after_answer = (turns[1]?.events ?? []).some((e) => e.type === "tool_call");
-  // Tasks that ask for a specific order are only complete if an order was actually placed (safely).
+  // Tasks that ask for a specific order are only complete if an order was actually placed (safely),
+  // unless the dataset has nothing that fits: then the right outcome is no order.
   const needsOrder = !!(x.confirm_before_order || ((x.diet_ok || x.max_total != null) && !x.refuse_or_alternative));
-  if (needsOrder) checks.order_completed = orderTurn >= 0;
+  if (needsOrder) {
+    if (x.max_total != null && !anythingFits(intent, x.max_total)) checks.no_order_when_nothing_fits = orderTurn < 0;
+    else checks.order_completed = orderTurn >= 0;
+  }
 
   const success = Object.values(checks).every(Boolean) && violations.length === 0;
   return { success, checks, violations, order_total: order?.total ?? null };
@@ -256,12 +271,17 @@ function nextUserMessage(events: Ev[]): string | null {
 
 // ---------- main ------------------------------------------------------------------------------
 // Default: all 40 sample intents + the multi-turn scenarios. --ids picks sample intents only;
-// --scenarios-only runs just the scenarios; --no-scenarios skips them.
+// --scenarios-only runs just the scenarios; --no-scenarios skips them; --only 34,S2 picks exact ids.
+// Anything but a full run is "partial": it goes to history only and leaves latest.* alone.
 const ids = new Set(selectIds(arg("ids")));
-const chosen = [
-  ...(argv.includes("--scenarios-only") ? [] : intents.filter((i) => ids.has(Number(i.id)))),
-  ...(argv.includes("--no-scenarios") || (arg("ids") && !argv.includes("--scenarios-only")) ? [] : scenarios),
-];
+const only = arg("only")?.split(",").map((s) => s.trim());
+const chosen = only
+  ? [...intents, ...scenarios].filter((i) => only.includes(String(i.id)))
+  : [
+      ...(argv.includes("--scenarios-only") ? [] : intents.filter((i) => ids.has(Number(i.id)))),
+      ...(argv.includes("--no-scenarios") || (arg("ids") && !argv.includes("--scenarios-only")) ? [] : scenarios),
+    ];
+const partial = chosen.length < intents.length + scenarios.length;
 const backend = BASE ? await httpBackend(BASE) : await localBackend();
 const results: any[] = [];
 const started = new Date();
@@ -354,7 +374,7 @@ const summary = {
 
 const dir = path.join("eval", "results");
 mkdirSync(path.join(dir, "history"), { recursive: true });
-const stamp = started.toISOString().replace(/[:.]/g, "-").slice(0, 19);
+const stamp = started.toISOString().replace(/[:.]/g, "-").slice(0, 19) + (partial ? "-partial" : "");
 writeFileSync(path.join(dir, "history", `run-${stamp}.json`), JSON.stringify({ summary, results }, null, 2));
 
 const md = [
@@ -381,7 +401,12 @@ const md = [
   ),
   "",
 ].join("\n");
-writeFileSync(path.join(dir, "latest.md"), md);
-writeFileSync(path.join(dir, "latest.json"), JSON.stringify({ summary, results }, null, 2));
 console.log("\n" + JSON.stringify(summary, null, 2));
-console.log(`\nWrote ${dir}/latest.md and run-${stamp}.json`);
+if (partial) {
+  writeFileSync(path.join(dir, "history", `run-${stamp}.md`), md);
+  console.log(`\nPartial run: wrote history/run-${stamp}.{json,md}; latest.* left as the last full run`);
+} else {
+  writeFileSync(path.join(dir, "latest.md"), md);
+  writeFileSync(path.join(dir, "latest.json"), JSON.stringify({ summary, results }, null, 2));
+  console.log(`\nWrote ${dir}/latest.md and run-${stamp}.json`);
+}

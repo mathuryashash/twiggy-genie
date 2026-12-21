@@ -58,7 +58,7 @@ Schema: `db/schema.sql` (idempotent). Each server instance runs it once on its f
 
 ## Model access
 
-Genie calls Gemini over REST (`lib/llm.ts`) with a model chain (`GEMINI_MODELS`, default `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.5-flash`). Overloads (HTTP 429/5xx) are retried across the chain with backoff for up to 20 s; a model whose **daily** free quota is used up is skipped for an hour instead of being retried on every call. The free tier allows 500 requests a day for `gemini-3.5-flash-lite` and 20 for `gemini-3.5-flash` (read from the API's own quota errors), which is the main operational limit of the live demo (one Genie turn uses 1-5 requests). The MCP server needs no model at all.
+Genie calls Gemini over REST (`lib/llm.ts`) with a model chain (`GEMINI_MODELS`, default `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.5-flash`). Overloads (HTTP 429/5xx) and responses that go silent for 25 s are retried across the chain with backoff for up to 20 s; a model whose **daily** free quota is used up is skipped for an hour instead of being retried on every call. The free tier allows 500 requests a day for `gemini-3.5-flash-lite` and 20 for `gemini-3.5-flash` (read from the API's own quota errors), which is the main operational limit of the live demo (one Genie turn uses 1-5 requests). The MCP server needs no model at all.
 
 ## The confirmation flow (why the id lives in code)
 
@@ -85,7 +85,8 @@ A model can still call `place_order` too early with a real id. Genie blocks that
 - `place_order` is blocked unless the user's latest message is a clear yes (`isAffirmative`: "yes", "haan", "go ahead"; but not "yes but make it two" or "yes 2 please") **and** the preview was created in an earlier turn (a preview made in this turn hasn't been seen yet) **and** Genie's previous message showed that preview's total. A "yes" to some other question can't place an old preview.
 - Above ₹2,000 the first yes is answered with one more explicit question about the amount; only the next yes goes through. If the model forgets to state the amount, code appends the question.
 - Constraints the user states in chat ("no peanuts", "under 300", "I'm vegetarian", and Hinglish like "300 ke andar", "moongfali se allergy hai") are parsed in code (`lib/constraints.ts`) and can only make the profile stricter: `add_to_cart` of a dish that breaks them is blocked, and `preview_order` is blocked when the cart is above the stated budget.
-- Limits: 8 model steps, 12 tool calls and 4 searches per turn (the 5th search is blocked with "choose from what you have").
+- Limits: 8 model steps, 12 tool calls and 4 searches per turn (the 5th search is blocked with "choose from what you have"), and no new model step after 40 s, so a turn ends cleanly inside the 60 s server limit.
+- "Swap the X for something …": adding another dish containing X is blocked for that turn.
 
 ## How Genie decides to ask or act
 

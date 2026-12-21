@@ -63,6 +63,20 @@ export function extractConstraints(userMessages: string[]): ChatConstraints {
   };
 }
 
+/**
+ * "swap the paneer for something less spicy" -> "paneer": the user wants that thing out, so Genie may not
+ * add another dish with it this turn. Null when they ask for another of the same ("a different paneer dish").
+ */
+export function swapOutWord(message: string): string | null {
+  const t = message.toLowerCase();
+  const m = t.match(/\b(?:swap|replace|change)\s+(?:the|my|that|this)\s+([a-z]{3,})\b/) ?? t.match(/\binstead of (?:the |my |that )?([a-z]{3,})\b/);
+  if (!m) return null;
+  const w = m[1];
+  if (["order", "dish", "item", "items", "cart", "one", "food", "quantity", "address", "size"].includes(w)) return null;
+  if (new RegExp(`\\b(?:another|different|other|same)\\s+${w}\\b`).test(t)) return null;
+  return w;
+}
+
 /** A clear "yes" to the last preview. Anything that also asks for a change is NOT a yes. */
 export function isAffirmative(message: string): boolean {
   const t = message.toLowerCase().trim();
