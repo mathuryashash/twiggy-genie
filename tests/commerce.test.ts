@@ -55,6 +55,29 @@ describe("search", () => {
   });
 });
 
+describe("search query handling", () => {
+  it("drops filler words instead of returning nothing", async () => {
+    const { user } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const res = await c.searchRestaurants(user, { query: "something spicy for lunch", min_spice: 3 });
+    expect(res.results.length).toBeGreaterThan(0);
+    expect(res.note).toBeUndefined();
+  });
+  it("falls back to the other filters when no name matches, and says so", async () => {
+    const { user } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const res = await c.searchRestaurants(user, { query: "zzqx", max_price: 200 });
+    expect(res.results.length).toBeGreaterThan(0);
+    expect(res.note).toMatch(/No dish, restaurant or cuisine name matched "zzqx"/);
+    for (const r of res.results) for (const d of r.matching_dishes) expect(d.price).toBeLessThanOrEqual(200);
+  });
+  it("explains when everything that matched was unsafe", async () => {
+    const { user } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const res = await c.searchRestaurants(user, { query: "chicken" });
+    expect(res.results).toHaveLength(0);
+    expect(res.hidden_by_profile).toBeGreaterThan(0);
+    expect(res.note).toMatch(/hidden because they break the user's diet or allergens/);
+  });
+});
+
 describe("menu", () => {
   it("flags unsafe dishes with reasons", async () => {
     const { user } = await makeUser({ diet: "nonveg", allergens: ["shellfish"], city: "Chennai" });

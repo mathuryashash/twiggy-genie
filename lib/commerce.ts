@@ -83,6 +83,14 @@ export interface SearchArgs {
   limit?: number;
 }
 
+const QUERY_STOPWORDS = new Set(
+  ("a an the and or for with from of in on me my i im am want need get order some something anything any please " +
+    "food dish dishes meal nice good tasty best light quick spicy mild hot cheap under below less than within " +
+    "rs inr rupees minutes mins min arrive arrives delivery deliver no without free whatever they recommend " +
+    "lunch dinner breakfast snack tonight today now")
+    .split(" "),
+);
+
 export async function searchRestaurants(user: User, args: SearchArgs) {
   const city = args.city ? normalizeCity(args.city) : user.city;
   if (!city) throw new ToolError("UNKNOWN_CITY", `Twiggy does not deliver to "${args.city}".`);
@@ -107,27 +115,44 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
   );
 
   // Letters match anywhere ("biryani" in "Paneer Biryani"); numbers only as whole words ("7" must not hit "17").
-  const terms = (args.query ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1 || /\d/.test(t));
+  // Filler words ("something", "spicy", "lunch") never appear in names, so they are dropped instead of
+  // making the whole search come back empty.
+  const terms = (args.query ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => (t.length > 1 || /\d/.test(t)) && !QUERY_STOPWORDS.has(t));
   const matches = (haystack: string, t: string) =>
     /\d/.test(t) ? haystack.split(/[^a-z0-9]+/).includes(t) : haystack.includes(t);
-  let hiddenByProfile = 0;
-  const byRestaurant = new Map<string, { r: RestaurantRow; dishes: { d: DishRow; score: number; eta: number }[]; nameScore: number }>();
-  for (const row of rows) {
-    const r = row.r;
-    const haystack = `${row.name} ${r.name} ${r.cuisine}`.toLowerCase();
-    const score = terms.filter((t) => matches(haystack, t)).length;
-    if (terms.length && score === 0) continue;
-    if (safetyProblems(user, row).length) {
-      hiddenByProfile++;
-      continue;
+
+  const collect = (useTerms: string[]) => {
+    let hidden = 0;
+    const found = new Map<string, { r: RestaurantRow; dishes: { d: DishRow; score: number; eta: number }[]; nameScore: number }>();
+    for (const row of rows) {
+      const r = row.r;
+      const haystack = `${row.name} ${r.name} ${r.cuisine}`.toLowerCase();
+      const score = useTerms.filter((t) => matches(haystack, t)).length;
+      if (useTerms.length && score === 0) continue;
+      if (safetyProblems(user, row).length) {
+        hidden++;
+        continue;
+      }
+      const eta = etaMinutes(row.prep_minutes, distanceKm(user, r));
+      if (args.max_eta_minutes != null && eta > args.max_eta_minutes) continue;
+      // A number in the query that matches the restaurant's number ("Spice House 7" -> "... 7") counts double.
+      const nameScore = useTerms.reduce((s, t) => s + (matches(r.name.toLowerCase(), t) ? (/\d/.test(t) ? 2 : 1) : 0), 0);
+      const entry = found.get(r.id) ?? { r, dishes: [], nameScore };
+      entry.dishes.push({ d: row, score, eta });
+      found.set(r.id, entry);
     }
-    const eta = etaMinutes(row.prep_minutes, distanceKm(user, r));
-    if (args.max_eta_minutes != null && eta > args.max_eta_minutes) continue;
-    // A number in the query that matches the restaurant's number ("Spice House 7" -> "... 7") counts double.
-    const nameScore = terms.reduce((s, t) => s + (matches(r.name.toLowerCase(), t) ? (/\d/.test(t) ? 2 : 1) : 0), 0);
-    const entry = byRestaurant.get(r.id) ?? { r, dishes: [], nameScore };
-    entry.dishes.push({ d: row, score, eta });
-    byRestaurant.set(r.id, entry);
+    return { found, hidden };
+  };
+
+  let { found: byRestaurant, hidden: hiddenByProfile } = collect(terms);
+  let note: string | undefined;
+  if (!byRestaurant.size && terms.length && !hiddenByProfile) {
+    // No dish, restaurant or cuisine name contains the words: say so, and show what fits the other filters.
+    ({ found: byRestaurant, hidden: hiddenByProfile } = collect([]));
+    note = `No dish, restaurant or cuisine name matched "${args.query}". Showing other dishes that fit the filters instead.`;
   }
 
   const limit = Math.min(Math.max(args.limit ?? 6, 1), 20);
@@ -155,7 +180,13 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
     results,
     total_restaurants: byRestaurant.size,
     hidden_by_profile: hiddenByProfile,
-    note: results.length ? undefined : "Nothing matched. Try fewer filters or a different query.",
+    note:
+      note ??
+      (results.length
+        ? undefined
+        : hiddenByProfile
+          ? `${hiddenByProfile} matching dishes were hidden because they break the user's diet or allergens; nothing safe is left. Offer a different dish or cuisine.`
+          : "Nothing matched these filters. Try fewer filters."),
   };
 }
 

@@ -27,6 +27,18 @@ export function models(): string[] {
 
 export class LlmUnavailable extends Error {}
 
+// Optional spacing between model calls in this process (LLM_MIN_INTERVAL_MS), to stay under a free-tier
+// requests-per-minute limit during eval runs. 0 (default) = no spacing.
+let nextSlot = 0;
+async function waitForSlot() {
+  const gap = Number(process.env.LLM_MIN_INTERVAL_MS ?? 0);
+  if (!gap) return;
+  const now = Date.now();
+  const at = Math.max(now, nextSlot);
+  nextSlot = at + gap;
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+}
+
 /** Stream one model step. Yields text deltas, then one "done" with the full parts (incl. function calls). */
 export async function* generate(opts: {
   system: string;
@@ -46,22 +58,36 @@ export async function* generate(opts: {
     },
   });
 
+  // Overload (429/5xx) and network errors are common on shared model capacity: try each model in turn,
+  // and keep going round with growing pauses until the retry budget is used up.
+  const deadline = Date.now() + Number(process.env.LLM_RETRY_BUDGET_MS ?? 20000);
   let lastError = "";
-  for (const model of models()) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
-        { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body, signal: opts.signal },
-      );
+  for (let round = 0; ; round++) {
+    for (const model of models()) {
+      let res: Response;
+      await waitForSlot();
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+          { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body, signal: opts.signal },
+        );
+      } catch (e: any) {
+        if (opts.signal?.aborted) throw e;
+        lastError = `${model}: ${e?.message ?? e}`;
+        continue;
+      }
       if (res.status === 429 || res.status >= 500) {
         lastError = `${model} HTTP ${res.status}`;
-        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
-        continue; // retry, then fall through to the next model
+        await res.body?.cancel().catch(() => {});
+        continue;
       }
       if (!res.ok || !res.body) throw new Error(`Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
       yield* readStream(res.body, model);
       return;
     }
+    const pause = Math.min(1000 * 2 ** round, 8000);
+    if (Date.now() + pause > deadline) break;
+    await new Promise((r) => setTimeout(r, pause));
   }
   throw new LlmUnavailable(`All models busy (${lastError}). Please try again in a minute.`);
 }

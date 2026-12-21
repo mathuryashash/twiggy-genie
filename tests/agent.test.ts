@@ -126,11 +126,24 @@ describe("Genie guards", () => {
     expect(t2.find((e) => e.type === "decision")).toMatchObject({ action: "act" });
   });
 
+  it("stops a search loop after 4 searches in one turn", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    for (let i = 0; i < 6; i++) script.push({ parts: [fc("search_restaurants", { query: "dosa" })] });
+    script.push({ parts: [{ text: "Here are some dosas." }] });
+    const t = await turn(user, token, [{ role: "user", text: "dosa please" }]);
+    const blocked = t.filter((e) => e.type === "blocked" && e.name === "search_restaurants");
+    expect(blocked).toHaveLength(2);
+    expect(blocked[0].reason).toMatch(/already searched 4 times/);
+    expect(t.filter((e) => e.type === "tool_result" && e.name === "search_restaurants")).toHaveLength(4);
+    script.length = 0;
+  });
+
   it("stops after the step limit", async () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
     for (let i = 0; i < 12; i++) script.push({ parts: [fc("view_cart")] });
     const t = await turn(user, token, [{ role: "user", text: "loop forever" }]);
-    expect(t.at(-1)).toMatchObject({ type: "done", stop: "step_limit", steps: 8 }); // 1 ask-or-act + 7 tool steps
+    expect(t.at(-1)).toMatchObject({ type: "done", stop: "step_limit", steps: 9 }); // 1 ask-or-act + 8 tool-loop steps
+    expect(t.filter((e) => e.type === "text").map((e) => e.text).join("")).toMatch(/couldn't find a good match/);
     script.length = 0;
   });
 });

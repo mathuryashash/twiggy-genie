@@ -20,8 +20,9 @@ import { HIGH_VALUE_LIMIT, safetyProblems } from "./policy";
 import { extractConstraints, isAffirmative, stricterDiet, type ChatConstraints } from "./constraints";
 import { costUsd, generate, type Content, type Part, type ToolDecl } from "./llm";
 
-export const MAX_STEPS = 8;
+export const MAX_STEPS = 8; // model calls in the tool loop (the ask-or-act call is extra)
 export const MAX_TOOL_CALLS = 12;
+export const MAX_SEARCHES = 4; // per turn: more searches means the model is going round in circles
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -158,7 +159,7 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
   const effective = { diet: stricterDiet(user.diet, chat.diet), allergens: [...new Set([...user.allergens, ...chat.allergens])] };
   const db = await getDb();
 
-  let inputTokens = 0, outputTokens = 0, steps = 0, toolCalls = 0, model = "";
+  let inputTokens = 0, outputTokens = 0, steps = 0, loopSteps = 0, toolCalls = 0, searches = 0, model = "";
   let stop = "answer";
   let said = "";
   let previewThisTurn: any = null;
@@ -215,7 +216,8 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
     const system = systemPrompt(user, chat, await usualOrder(user), pending);
 
     while (true) {
-      if (steps >= MAX_STEPS) { stop = "step_limit"; break; }
+      if (loopSteps >= MAX_STEPS) { stop = "step_limit"; break; }
+      loopSteps++;
       steps++;
       let parts: Part[] = [];
       for await (const ev of generate({ system, contents, tools: decls, signal: opts.signal })) {
@@ -270,7 +272,9 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       said += summary;
       yield { type: "text", text: summary };
     } else if (!said.trim()) {
-      said = "Sorry, I couldn't finish that. Could you say it another way?";
+      said = stop === "step_limit"
+        ? "Sorry, I couldn't find a good match in time. Could you tell me a dish, cuisine or restaurant you'd like?"
+        : "Sorry, I couldn't finish that. Could you say it another way?";
       yield { type: "text", text: said };
     }
   } catch (e: any) {
@@ -286,6 +290,9 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
 
   /** Code-level checks Genie makes before letting a tool call through. Returns a reason to block, or null. */
   async function guard(name: string, args: Record<string, any>): Promise<string | null> {
+    if (name === "search_restaurants" && ++searches > MAX_SEARCHES) {
+      return `You have already searched ${MAX_SEARCHES} times in this turn. Choose from the results you have, or tell the user what you could not find and offer the closest options.`;
+    }
     if (name === "place_order") {
       if (!isAffirmative(latest)) {
         return "The user has not said a clear yes in their latest message. Show the preview and ask them to confirm.";
