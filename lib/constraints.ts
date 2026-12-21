@@ -1,0 +1,64 @@
+// Rules Genie reads from the chat itself. These only ever TIGHTEN the profile (never loosen it),
+// and they are enforced in code by the agent before a tool call reaches the server.
+import { ALLERGENS, normalizeAllergens, type Diet } from "./policy";
+
+export interface ChatConstraints {
+  allergens: string[]; // dataset tags the user said to avoid in this chat
+  diet: Diet | null; // strictest diet the user stated in this chat
+  maxTotal: number | null; // "under 300" -> 300 (rupees, whole order)
+  maxEtaMinutes: number | null; // "in 30 minutes" -> 30 (soft: used for search, not a hard block)
+}
+
+const STRICTNESS: Diet[] = ["nonveg", "eggetarian", "veg", "jain"];
+
+export function stricterDiet(a: Diet, b: Diet | null): Diet {
+  if (!b) return a;
+  return STRICTNESS.indexOf(b) > STRICTNESS.indexOf(a) ? b : a;
+}
+
+export function extractConstraints(userMessages: string[]): ChatConstraints {
+  const allergenWords: string[] = [];
+  let diet: Diet | null = null;
+  let maxTotal: number | null = null;
+  let maxEta: number | null = null;
+
+  for (const raw of userMessages) {
+    const text = raw.toLowerCase();
+    // "no peanuts", "without dairy", "allergic to soy", "avoid gluten and egg"
+    for (const m of text.matchAll(/\b(?:no|without|avoid|allergic to|allergy to|can'?t eat|cannot eat|don'?t eat|do not eat)\s+([a-z_ ,-]{2,40})/g)) {
+      allergenWords.push(...m[1].split(/,|\band\b|\bor\b|\s+/));
+    }
+    // "gluten free", "nut-free", "dairy free"
+    for (const m of text.matchAll(/\b([a-z_]+)[ -]free\b/g)) allergenWords.push(m[1]);
+
+    if (/\bjain\b/.test(text)) diet = stricterDiet("jain", diet);
+    if (/\b(vegan)\b/.test(text)) (diet = stricterDiet("veg", diet)), allergenWords.push("dairy", "egg");
+    if (/\b(vegetarian|veg only|pure veg|i am veg|i'm veg)\b/.test(text) && !/\bnon[- ]?veg/.test(text)) diet = stricterDiet("veg", diet);
+    if (/\beggetarian\b/.test(text)) diet = stricterDiet("eggetarian", diet);
+
+    // "under 300", "below Rs 500", "within ₹250" (not "under 30 minutes")
+    for (const m of text.matchAll(/\b(?:under|below|less than|within|max(?:imum)?|up ?to|budget(?: of| is)?)\s*(?:rs\.?|inr|₹)?\s*(\d{2,6})(?!\s*(?:min|mins|minute|minutes|km|hr|hrs|hour|hours|\d))/g)) {
+      const n = Number(m[1]);
+      if (n >= 50) maxTotal = maxTotal == null ? n : Math.min(maxTotal, n);
+    }
+    for (const m of text.matchAll(/\b(?:in|within|under|less than)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b/g)) {
+      const n = Number(m[1]);
+      maxEta = maxEta == null ? n : Math.min(maxEta, n);
+    }
+  }
+  const known = new Set<string>(ALLERGENS);
+  return {
+    allergens: normalizeAllergens(allergenWords.map((w) => w.trim()).filter(Boolean)).filter((a) => known.has(a)),
+    diet,
+    maxTotal,
+    maxEtaMinutes: maxEta,
+  };
+}
+
+/** A clear "yes" to the last preview. Anything that also asks for a change is NOT a yes. */
+export function isAffirmative(message: string): boolean {
+  const t = message.toLowerCase().trim();
+  if (t.length > 80) return false;
+  if (/\b(no|not|don'?t|wait|change|instead|but|remove|add|swap|replace|make it|cancel|stop|nahi|mat)\b/.test(t)) return false;
+  return /^(yes|yeah|yep|yup|ya|yes please|sure|ok|okay|confirm(ed)?|go ahead|place (it|the order|order)|order it|do it|proceed|haan|han|ha|haanji|ji haan|theek hai|thik hai|kar do|order kar do|done)\b/.test(t);
+}

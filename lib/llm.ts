@@ -1,0 +1,110 @@
+// Minimal Gemini client: one streaming call per agent step, with retry and model fallback.
+// Raw REST (no SDK) so every byte that goes to the model is visible here.
+
+export interface Part {
+  text?: string;
+  functionCall?: { name: string; args?: Record<string, unknown>; id?: string };
+  functionResponse?: { name: string; response: Record<string, unknown>; id?: string };
+  thoughtSignature?: string;
+  thought?: boolean;
+}
+export interface Content {
+  role: "user" | "model";
+  parts: Part[];
+}
+export interface ToolDecl {
+  name: string;
+  description: string;
+  parametersJsonSchema: Record<string, unknown>;
+}
+export type LlmEvent =
+  | { type: "text"; text: string }
+  | { type: "done"; parts: Part[]; model: string; inputTokens: number; outputTokens: number };
+
+export function models(): string[] {
+  return (process.env.GEMINI_MODELS || "gemini-3.5-flash-lite,gemini-3.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
+}
+
+export class LlmUnavailable extends Error {}
+
+/** Stream one model step. Yields text deltas, then one "done" with the full parts (incl. function calls). */
+export async function* generate(opts: {
+  system: string;
+  contents: Content[];
+  tools: ToolDecl[];
+  signal?: AbortSignal;
+}): AsyncGenerator<LlmEvent> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new LlmUnavailable("GEMINI_API_KEY is not set");
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: opts.system }] },
+    contents: opts.contents,
+    tools: [{ functionDeclarations: opts.tools }],
+    toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+  });
+
+  let lastError = "";
+  for (const model of models()) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+        { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body, signal: opts.signal },
+      );
+      if (res.status === 429 || res.status >= 500) {
+        lastError = `${model} HTTP ${res.status}`;
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+        continue; // retry, then fall through to the next model
+      }
+      if (!res.ok || !res.body) throw new Error(`Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      yield* readStream(res.body, model);
+      return;
+    }
+  }
+  throw new LlmUnavailable(`All models busy (${lastError}). Please try again in a minute.`);
+}
+
+async function* readStream(stream: ReadableStream<Uint8Array>, model: string): AsyncGenerator<LlmEvent> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const parts: Part[] = [];
+  let buffer = "";
+  let inputTokens = 0;
+  let outputTokens = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (!line.startsWith("data:")) continue;
+      const chunk = JSON.parse(line.slice(5));
+      for (const p of (chunk.candidates?.[0]?.content?.parts ?? []) as Part[]) {
+        if (p.thought) continue; // thinking summaries are not shown
+        const last = parts[parts.length - 1];
+        if (p.text != null && !p.functionCall) {
+          if (p.text) yield { type: "text", text: p.text };
+          // Merge consecutive text parts, but keep a part that carries a thought signature separate.
+          if (last && last.text != null && !last.functionCall && !p.thoughtSignature && !last.thoughtSignature) last.text += p.text;
+          else parts.push({ ...p });
+        } else {
+          parts.push(p); // function calls arrive whole, with their thoughtSignature (must be sent back unchanged)
+        }
+      }
+      const u = chunk.usageMetadata;
+      if (u) {
+        inputTokens = u.promptTokenCount ?? inputTokens;
+        outputTokens = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) || outputTokens;
+      }
+    }
+  }
+  yield { type: "done", parts, model, inputTokens, outputTokens };
+}
+
+/** Estimated USD cost from token counts. Prices come from env so the eval report states what it assumed. */
+export function costUsd(inputTokens: number, outputTokens: number): number {
+  const pin = Number(process.env.PRICE_INPUT_PER_M ?? "0.10");
+  const pout = Number(process.env.PRICE_OUTPUT_PER_M ?? "0.40");
+  return (inputTokens * pin + outputTokens * pout) / 1e6;
+}

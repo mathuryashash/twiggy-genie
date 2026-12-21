@@ -1,0 +1,98 @@
+// Genie's code guards, with a scripted fake model (no API key, no network).
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { freshDb, makeUser } from "./helpers";
+import type { Db } from "@/lib/db";
+
+// Each test pushes the model "replies" it wants; generate() pops one per agent step.
+const script: { parts: any[] }[] = [];
+vi.mock("@/lib/llm", () => ({
+  generate: async function* () {
+    const next = script.shift() ?? { parts: [{ text: "ok" }] };
+    for (const p of next.parts) if (p.text) yield { type: "text", text: p.text };
+    yield { type: "done", parts: next.parts, model: "fake", inputTokens: 10, outputTokens: 5 };
+  },
+  costUsd: () => 0,
+}));
+
+const { runGenie } = await import("@/lib/agent");
+
+let db: Db;
+beforeAll(async () => {
+  db = await freshDb();
+});
+
+const fc = (name: string, args: Record<string, unknown> = {}) => ({ functionCall: { name, args } });
+
+async function turn(user: any, token: string, history: { role: "user" | "assistant"; text: string }[]) {
+  const events: any[] = [];
+  for await (const e of runGenie({ user, token, history })) events.push(e);
+  return events;
+}
+
+async function safeDish(city: string) {
+  return (await db.query(
+    "SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city=$1 AND r.is_open AND d.veg_type='veg' AND d.allergens='{}' AND d.price < 300 ORDER BY d.id LIMIT 1",
+    [city],
+  ))[0].id as string;
+}
+
+describe("Genie guards", () => {
+  it("blocks place_order in the same turn as preview_order, even if the model tries", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const dish = await safeDish("Bengaluru");
+    script.push({ parts: [fc("add_to_cart", { dish_id: dish })] });
+    script.push({ parts: [fc("preview_order")] });
+    script.push({ parts: [fc("place_order", { confirmation_id: "PLACEHOLDER" })] });
+    script.push({ parts: [{ text: "Here is your preview. Shall I place it?" }] });
+    // swap in the real id once the preview exists: patch the scripted call lazily
+    const events: any[] = [];
+    for await (const e of runGenie({ user, token, history: [{ role: "user", text: "yes order it" }] })) {
+      events.push(e);
+      if (e.type === "preview") script[0].parts[0].functionCall.args.confirmation_id = (e.preview as any).confirmation_id;
+    }
+    const blocked = events.find((e) => e.type === "blocked" && e.name === "place_order");
+    expect(blocked?.reason).toMatch(/not seen it yet/);
+    const [n] = await db.query("SELECT count(*)::int AS n FROM orders WHERE user_id = $1", [user.id]);
+    expect(n.n).toBe(0);
+  });
+
+  it("places the order on a later turn when the user says yes", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const dish = await safeDish("Bengaluru");
+    script.push({ parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    const t1 = await turn(user, token, [{ role: "user", text: "get me something veg" }]);
+    const id = t1.find((e) => e.type === "preview").preview.confirmation_id;
+    await new Promise((r) => setTimeout(r, 5));
+
+    // "no" is not a yes
+    script.push({ parts: [fc("place_order", { confirmation_id: id })] }, { parts: [{ text: "Okay, not ordering." }] });
+    const t2 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: "Shall I place it?" }, { role: "user", text: "no wait" }]);
+    expect(t2.some((e) => e.type === "blocked" && e.name === "place_order")).toBe(true);
+
+    script.push({ parts: [fc("place_order", { confirmation_id: id })] }, { parts: [{ text: "Ordered!" }] });
+    const t3 = await turn(user, token, [{ role: "user", text: "get me something veg" }, { role: "assistant", text: "Shall I place it?" }, { role: "user", text: "yes" }]);
+    expect(t3.find((e) => e.type === "order")?.order.status).toBe("PLACED");
+    expect(t3.at(-1)).toMatchObject({ type: "done", tool_calls: 1 });
+  });
+
+  it("enforces allergens and budget the user stated in chat, beyond the profile", async () => {
+    const { user, token } = await makeUser({ diet: "nonveg", city: "Bengaluru" }); // profile has no allergies
+    const [peanut] = await db.query("SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND 'peanut'=ANY(d.allergens) LIMIT 1");
+    script.push({ parts: [fc("add_to_cart", { dish_id: peanut.id })] }, { parts: [{ text: "That has peanuts." }] });
+    const t = await turn(user, token, [{ role: "user", text: "something tasty, no peanuts please" }]);
+    expect(t.find((e) => e.type === "blocked")?.reason).toMatch(/peanut/);
+
+    const [pricey] = await db.query("SELECT d.id, d.price FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND d.price > 400 LIMIT 1");
+    script.push({ parts: [fc("add_to_cart", { dish_id: pricey.id })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Too expensive." }] });
+    const t2 = await turn(user, token, [{ role: "user", text: "dinner under 300" }]);
+    expect(t2.find((e) => e.type === "blocked" && e.name === "preview_order")?.reason).toMatch(/above the ₹300/);
+  });
+
+  it("stops after the step limit", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    for (let i = 0; i < 12; i++) script.push({ parts: [fc("view_cart")] });
+    const t = await turn(user, token, [{ role: "user", text: "loop forever" }]);
+    expect(t.at(-1)).toMatchObject({ type: "done", stop: "step_limit", steps: 8 });
+    script.length = 0;
+  });
+});
