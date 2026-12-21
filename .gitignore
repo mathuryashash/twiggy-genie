@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets and local databases
+.env
+.env.*
+!.env.example
+.pglite/
+.vercel/
+
+# eval run outputs are committed only when copied to eval/results/
+eval/tmp/
