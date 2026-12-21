@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS order_previews (
   warnings        JSONB NOT NULL DEFAULT '[]',
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at      TIMESTAMPTZ NOT NULL,
+  ack_asked_at    TIMESTAMPTZ,                 -- Genie asked the user a second time (orders above Rs 2,000)
   used_at         TIMESTAMPTZ
 );
 

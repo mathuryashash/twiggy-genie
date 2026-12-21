@@ -50,7 +50,14 @@ const TOOLS = {
       include_closed: z.boolean().optional(),
       limit: z.number().int().min(1).max(20).optional(),
     }),
-    output: z.looseObject({ city: z.string(), results: z.array(RestaurantOut.extend({ eta_minutes: z.number(), matching_dishes: z.array(DishOut) })), hidden_by_profile: z.number() }),
+    output: z.looseObject({
+      city: z.string(),
+      results: z.array(RestaurantOut.extend({
+        eta_minutes: z.number(),
+        matching_dishes: z.array(z.looseObject({ dish_id: z.string(), name: z.string(), price: z.number(), allergens: z.array(z.string()), eta_minutes: z.number() })),
+      })),
+      hidden_by_profile: z.number(),
+    }),
     annotations: { readOnlyHint: true },
     run: (u: User, a: any) => commerce.searchRestaurants(u, a),
   },

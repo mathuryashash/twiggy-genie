@@ -130,7 +130,7 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
     byRestaurant.set(r.id, entry);
   }
 
-  const limit = Math.min(Math.max(args.limit ?? 8, 1), 20);
+  const limit = Math.min(Math.max(args.limit ?? 6, 1), 20);
   const results = [...byRestaurant.values()]
     .map((e) => {
       e.dishes.sort((a, b) => b.score - a.score || b.d.rating - a.d.rating || a.d.price - b.d.price);
@@ -141,8 +141,12 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
     .map((e) => ({
       ...publicRestaurant(user, e.r),
       eta_minutes: Math.min(...e.dishes.map((x) => x.eta)),
-      matching_dishes: e.dishes.slice(0, 5).map((x) => publicDish(user, x.d, e.r)),
-      more_matching_dishes: Math.max(0, e.dishes.length - 5),
+      // Compact on purpose: search results go into the model's context, so every field costs tokens.
+      matching_dishes: e.dishes.slice(0, 3).map((x) => ({
+        dish_id: x.d.id, name: x.d.name, price: x.d.price, veg_type: x.d.veg_type, spice_level: x.d.spice_level,
+        allergens: x.d.allergens, rating: x.d.rating, eta_minutes: x.eta,
+      })),
+      more_matching_dishes: Math.max(0, e.dishes.length - 3),
     }));
 
   return {

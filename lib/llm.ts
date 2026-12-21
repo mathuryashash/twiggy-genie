@@ -32,6 +32,7 @@ export async function* generate(opts: {
   system: string;
   contents: Content[];
   tools: ToolDecl[];
+  forceTool?: string; // make the model call exactly this function (used for the ask-or-act decision)
   signal?: AbortSignal;
 }): AsyncGenerator<LlmEvent> {
   const key = process.env.GEMINI_API_KEY;
@@ -40,7 +41,9 @@ export async function* generate(opts: {
     systemInstruction: { parts: [{ text: opts.system }] },
     contents: opts.contents,
     tools: [{ functionDeclarations: opts.tools }],
-    toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+    toolConfig: {
+      functionCallingConfig: opts.forceTool ? { mode: "ANY", allowedFunctionNames: [opts.forceTool] } : { mode: "AUTO" },
+    },
   });
 
   let lastError = "";

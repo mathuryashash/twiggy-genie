@@ -5,8 +5,15 @@ import type { Db } from "@/lib/db";
 
 // Each test pushes the model "replies" it wants; generate() pops one per agent step.
 const script: { parts: any[] }[] = [];
+// The ask-or-act step: "act" unless the message contains "nice" (stands in for a vague request).
 vi.mock("@/lib/llm", () => ({
-  generate: async function* () {
+  generate: async function* (opts: any) {
+    if (opts.forceTool === "decide") {
+      const last = opts.contents.at(-1)?.parts?.[0]?.text ?? "";
+      const args = /nice/.test(last) ? { action: "ask", reason: "vague", question: "Veg thali, paneer tikka or dosa?" } : { action: "act", reason: "clear" };
+      yield { type: "done", parts: [{ functionCall: { name: "decide", args } }], model: "fake", inputTokens: 5, outputTokens: 2 };
+      return;
+    }
     const next = script.shift() ?? { parts: [{ text: "ok" }] };
     for (const p of next.parts) if (p.text) yield { type: "text", text: p.text };
     yield { type: "done", parts: next.parts, model: "fake", inputTokens: 10, outputTokens: 5 };
@@ -88,11 +95,42 @@ describe("Genie guards", () => {
     expect(t2.find((e) => e.type === "blocked" && e.name === "preview_order")?.reason).toMatch(/above the ₹300/);
   });
 
+  it("asks above Rs 2,000 a second time before ordering", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 5000 });
+    const [d] = await db.query("SELECT d.id, d.price FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND d.veg_type='veg' AND d.allergens='{}' ORDER BY d.price DESC LIMIT 1");
+    const qty = Math.ceil(2001 / d.price);
+    script.push({ parts: [fc("add_to_cart", { dish_id: d.id, quantity: qty })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    const t1 = await turn(user, token, [{ role: "user", text: `order ${qty} for the office` }]);
+    const id = t1.find((e) => e.type === "preview").preview.confirmation_id;
+    await new Promise((r) => setTimeout(r, 5));
+    const h = [{ role: "user" as const, text: `order ${qty} for the office` }, { role: "assistant" as const, text: "Shall I place it?" }, { role: "user" as const, text: "yes" }];
+    script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Are you sure?" }] });
+    const t2 = await turn(user, token, h);
+    expect(t2.find((e) => e.type === "blocked")?.reason).toMatch(/Ask the user once more/);
+    await new Promise((r) => setTimeout(r, 5));
+    script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Placed." }] });
+    const t3 = await turn(user, token, [...h, { role: "assistant", text: "Are you sure?" }, { role: "user", text: "yes" }]);
+    expect(t3.find((e) => e.type === "order")?.order.total).toBeGreaterThan(2000);
+  });
+
+  it("asks one clarifying question for a vague request, and never two in a row", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Delhi" });
+    const t1 = await turn(user, token, [{ role: "user", text: "something nice" }]);
+    expect(t1.find((e) => e.type === "decision")).toMatchObject({ action: "ask" });
+    expect(t1.some((e) => e.type === "tool_call")).toBe(false);
+    const t2 = await turn(user, token, [
+      { role: "user", text: "something nice" },
+      { role: "assistant", text: "Veg thali, paneer tikka or dosa?" },
+      { role: "user", text: "anything nice really" },
+    ]);
+    expect(t2.find((e) => e.type === "decision")).toMatchObject({ action: "act" });
+  });
+
   it("stops after the step limit", async () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
     for (let i = 0; i < 12; i++) script.push({ parts: [fc("view_cart")] });
     const t = await turn(user, token, [{ role: "user", text: "loop forever" }]);
-    expect(t.at(-1)).toMatchObject({ type: "done", stop: "step_limit", steps: 8 });
+    expect(t.at(-1)).toMatchObject({ type: "done", stop: "step_limit", steps: 8 }); // 1 ask-or-act + 7 tool steps
     script.length = 0;
   });
 });

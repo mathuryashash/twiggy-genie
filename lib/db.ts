@@ -72,4 +72,13 @@ export async function ensureSeeded(db: Db) {
     "INSERT INTO dishes SELECT * FROM json_populate_recordset(NULL::dishes, $1::json) ON CONFLICT (id) DO NOTHING",
     [dishes],
   );
+  // Two demo accounts so judges can log in without signing up (password "twiggy-demo", listed in the README).
+  const demoHash = "scrypt$7bb8541a6aa4b27f6f35e7d8533e2461$956bee07637a49dadd7e098cadf61a849d2793829700685481e566e46c1dfe5b";
+  await db.query(
+    `INSERT INTO users (email, password_hash, name, address, city, lat, lng, diet, allergens, budget) VALUES
+       ('priya@twiggy.demo', $1, 'Priya', '12 MG Road, Bengaluru', 'Bengaluru', 12.9716, 77.5946, 'veg', '{peanut}', 500),
+       ('arjun@twiggy.demo', $1, 'Arjun', '7 Carter Road, Bandra, Mumbai', 'Mumbai', 19.076, 72.8777, 'nonveg', '{shellfish}', 800)
+     ON CONFLICT (email) DO NOTHING`,
+    [demoHash],
+  );
 }
