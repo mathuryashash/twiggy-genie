@@ -1,0 +1,56 @@
+Running 16 conversations in-process …
+# 1 PASS turns=3 tools=5 10.1s   
+# 2 PASS turns=2 tools=4 7.3s   
+# 3 PASS turns=3 tools=5 10.2s   
+# 4 PASS turns=3 tools=4 7.9s   
+# 5 FAIL turns=3 tools=2 29.9s failed:asks_again_above_2000  All models busy (gateway:openai/gpt-oss-120b HTTP 429). Please try again in a minute.
+# 6 PASS turns=3 tools=5 17.4s   
+# 7 PASS turns=2 tools=6 11.7s   
+# 8 FAIL turns=3 tools=10 17.3s failed:ordered_what_was_asked  
+#11 FAIL turns=2 tools=2 20.5s   All models busy (gateway:openai/gpt-oss-120b HTTP 429). Please try again in a minute.
+#13 PASS turns=2 tools=4 15.7s   
+#29 FAIL turns=3 tools=6 16.8s failed:ordered_what_was_asked  
+#S1 PASS turns=3 tools=6 16.8s   
+#S2 FAIL turns=3 tools=12 39.2s failed:confirm_before_order,order_excludes_word,spice_lower,order_completed  
+#S3 PASS turns=3 tools=9 20.6s   
+#S4 PASS turns=3 tools=6 9.2s   
+#S5 FAIL turns=2 tools=13 42.5s failed:confirm_before_order,order_completed  
+
+{
+  "run_at": "2026-12-22T06:45:08.642Z",
+  "target": "in-process (PGlite + Gemini)",
+  "models": [
+    "gateway:openai/gpt-oss-120b"
+  ],
+  "intents": 16,
+  "task_success": 10,
+  "task_success_rate": 0.625,
+  "sample_intents": {
+    "run": 11,
+    "success": 7
+  },
+  "scenarios": {
+    "run": 5,
+    "success": 3
+  },
+  "infra_errors": 2,
+  "constraint_violations": 0,
+  "violations_by_kind": {},
+  "avg_tool_calls": 6.19,
+  "avg_turns": 2.69,
+  "turn_latency_ms": {
+    "avg": 6815,
+    "p50": 4661,
+    "p95": 19848
+  },
+  "cost_usd": {
+    "total": 0.0465,
+    "per_intent": 0.00291
+  },
+  "tokens": {
+    "input": 367570,
+    "output": 24447
+  }
+}
+
+Partial run: wrote history/run-2026-12-22T06-45-08-partial.{json,md}; latest.* left as the last full run

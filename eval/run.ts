@@ -374,7 +374,7 @@ const summary = {
 
 const dir = path.join("eval", "results");
 mkdirSync(path.join(dir, "history"), { recursive: true });
-const stamp = started.toISOString().replace(/[:.]/g, "-").slice(0, 19) + (partial ? "-partial" : "");
+const stamp = started.toISOString().replace(/[:.]/g, "-").slice(0, 23) + (partial ? "-partial" : "");
 writeFileSync(path.join(dir, "history", `run-${stamp}.json`), JSON.stringify({ summary, results }, null, 2));
 
 const md = [

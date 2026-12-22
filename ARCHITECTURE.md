@@ -58,7 +58,14 @@ Schema: `db/schema.sql` (idempotent). Each server instance runs it once on its f
 
 ## Model access
 
-Genie calls Gemini over REST (`lib/llm.ts`) with a model chain (`GEMINI_MODELS`, default `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.5-flash`). Overloads (HTTP 429/5xx) and responses that go silent for 25 s are retried across the chain with backoff for up to 20 s; a model whose **daily** free quota is used up is skipped for an hour instead of being retried on every call. The free tier allows 500 requests a day for `gemini-3.5-flash-lite` and 20 for `gemini-3.5-flash` (read from the API's own quota errors), which is the main operational limit of the live demo (one Genie turn uses 1-5 requests). The MCP server needs no model at all.
+Genie calls models over REST (`lib/llm.ts`, no SDK) through a fallback chain:
+1. **Gemini API, free tier**: `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite` → `gemini-3-flash-preview` → `gemini-3.1-flash-lite-preview` (`GEMINI_MODELS`). Each model has its own free daily quota (500 requests a day for the Flash-Lite models), so a longer list means more capacity.
+2. **Vercel AI Gateway**: `openai/gpt-oss-120b`, then `google/gemini-2.5-flash-lite` (`LLM_FALLBACK_MODELS`). On Vercel the gateway accepts the deployment's own OIDC token, so no extra key is stored. The free tier gives $5 of credit every 30 days (about 2,000 Genie conversations at our token use) but has low, unpublished per-model rate limits: fine for overflow, not for bulk runs. On a 16-conversation eval subset run only on gateway models, `gpt-oss-120b` passed 10/16 (2 lost to its rate limit) and `gemini-2.5-flash-lite` did worse, so gpt-oss goes first. Neither broke a rule (0 violations): the guards are in code, not in the model.
+3. Optional: Requesty and NVIDIA (`requesty:` / `nvidia:` entries), used only if their keys are set.
+
+The fallbacks speak the OpenAI chat-completions format, so `lib/llm.ts` translates Genie's Gemini-format conversation (function calls and results paired by id) and streams the answer back in the same shape; the agent doesn't know which model answered (the trace shows it). If a turn moves from another model back to Gemini, the earlier function calls get Google's documented placeholder thought signature.
+
+A model is skipped and the next one tried when it is overloaded (429/5xx, retried with backoff for up to 20 s), goes silent for 25 s, or answers with nothing at all. A model that is out of its daily quota or credit, not in the plan, or gone (401/402/403/404) is skipped for an hour instead of being retried on every call. The MCP server needs no model at all.
 
 ## The confirmation flow (why the id lives in code)
 
