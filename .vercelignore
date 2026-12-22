@@ -1,0 +1,5 @@
+# Local databases and build output are never uploaded (Vercel already skips .env*.local, .next, node_modules).
+.pglite
+.pglite-dev
+.pglite*
+tsconfig.tsbuildinfo

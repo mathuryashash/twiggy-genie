@@ -18,3 +18,6 @@ eval/tmp/
 # files that `next dev` writes for coding agents
 AGENTS.md
 CLAUDE.md
+
+.env*
+!.env.example

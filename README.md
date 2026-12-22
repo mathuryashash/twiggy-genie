@@ -8,7 +8,7 @@ Order food from any AI assistant. Twiggy is a food delivery app in 6 Indian citi
 
 Safety rules are enforced in code, not only in prompts: no dish with your allergen, no dish outside your diet, nothing ordered without a preview and your "yes", one more question above ₹2,000, and instructions hidden in restaurant descriptions are ignored. How it all fits together: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Live:** <LIVE_URL> · **MCP endpoint:** `<LIVE_URL>/mcp`
+**Live:** https://twiggy-genie-green.vercel.app · **MCP endpoint:** `https://twiggy-genie-green.vercel.app/mcp`
 
 ## Try it
 
@@ -24,7 +24,7 @@ Or sign up with your own profile. Things to try: "something spicy under 300 that
 **Get a test token (for MCP clients and automated tests):**
 
 ```bash
-curl -X POST <LIVE_URL>/api/eval/token \
+curl -X POST https://twiggy-genie-green.vercel.app/api/eval/token \
   -H "content-type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 # -> {"token": "tg_..."}
@@ -34,14 +34,14 @@ Each call creates a fresh user with that profile. `diet` is one of `veg`, `jain`
 
 **Connect an MCP client** (Streamable HTTP, header `Authorization: Bearer <token>`):
 
-- MCP Inspector: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", URL `<LIVE_URL>/mcp`, add the Authorization header.
+- MCP Inspector: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", URL `https://twiggy-genie-green.vercel.app/mcp`, add the Authorization header.
 - Cursor (`.cursor/mcp.json`):
   ```json
-  { "mcpServers": { "twiggy": { "url": "<LIVE_URL>/mcp", "headers": { "Authorization": "Bearer tg_..." } } } }
+  { "mcpServers": { "twiggy": { "url": "https://twiggy-genie-green.vercel.app/mcp", "headers": { "Authorization": "Bearer tg_..." } } } }
   ```
 - Claude Desktop (`claude_desktop_config.json`, through the `mcp-remote` bridge):
   ```json
-  { "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "<LIVE_URL>/mcp", "--header", "Authorization: Bearer tg_..."] } } }
+  { "mcpServers": { "twiggy": { "command": "npx", "args": ["-y", "mcp-remote", "https://twiggy-genie-green.vercel.app/mcp", "--header", "Authorization: Bearer tg_..."] } } }
   ```
 
 ## MCP tools
