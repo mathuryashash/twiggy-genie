@@ -10,6 +10,7 @@ beforeEach(() => {
   process.env.LLM_MIN_INTERVAL_MS = "0";
   process.env.LLM_FALLBACK_MODELS = ""; // each test sets its own chain
   delete process.env.LLM_MODELS;
+  vi.spyOn(console, "warn").mockImplementation(() => {}); // failed attempts are logged
 });
 afterEach(() => {
   vi.unstubAllGlobals();

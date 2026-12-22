@@ -115,23 +115,31 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
   // model in turn, and keep going round with growing pauses until the retry budget is used up. A 4xx that is
   // about this request (bad request) skips that model for the rest of this call only.
   const deadline = Date.now() + Number(process.env.LLM_RETRY_BUDGET_MS ?? 20000);
-  const stallMs = Number(process.env.LLM_STALL_MS ?? 25000); // no bytes for this long = stalled
+  const stallMs = Number(process.env.LLM_STALL_MS ?? 15000); // no bytes for this long = stalled
   const skipThisCall = new Set<string>();
   let lastError = "";
   let lastEmpty: LlmEvent | null = null;
+  let attemptStart = Date.now();
+  // Every failed attempt is logged (model, reason, time spent) so slow turns can be explained from the logs.
+  const note = (msg: string) => {
+    console.warn(`[llm] ${msg} after ${Date.now() - attemptStart} ms`);
+    return msg;
+  };
   for (let round = 0; ; round++) {
     const usable = entries.filter((e) => (exhaustedUntil.get(e.id) ?? 0) < Date.now() && !skipThisCall.has(e.id));
     if (!usable.length) break;
     for (const entry of usable) {
+      attemptStart = Date.now();
       let req: { url: string; init: RequestInit };
       try {
         req = await buildRequest(entry, opts);
       } catch (e: any) {
-        lastError = `${entry.id}: ${e?.message ?? e}`;
+        lastError = note(`${entry.id}: ${e?.message ?? e}`);
         skipThisCall.add(entry.id);
         continue;
       }
       await waitForSlot();
+      attemptStart = Date.now();
       const ctrl = new AbortController();
       const onAbort = () => ctrl.abort();
       opts.signal?.addEventListener("abort", onAbort, { once: true });
@@ -147,21 +155,19 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
           res = await fetch(req.url, { ...req.init, signal: ctrl.signal });
         } catch (e: any) {
           if (opts.signal?.aborted) throw e;
-          lastError = `${entry.id}: ${ctrl.signal.aborted ? `no response in ${stallMs / 1000}s` : (e?.message ?? e)}`;
+          lastError = note(`${entry.id}: ${ctrl.signal.aborted ? `no response in ${stallMs / 1000}s` : (e?.message ?? e)}`);
           continue;
         }
         if (!res.ok || !res.body) {
           const text = await res.text().catch(() => "");
-          lastError = `${entry.id} HTTP ${res.status}`;
+          lastError = note(`${entry.id} HTTP ${res.status} ${text.replace(/\s+/g, " ").slice(0, 160)}`);
           if (res.status === 429 && entry.provider === "gemini" && /PerDay/i.test(text)) {
             exhaustedUntil.set(entry.id, Date.now() + SKIP_MS); // daily free quota used up
           } else if ([401, 402, 403, 404].includes(res.status)) {
             // bad key, no credit left, model not in this plan, or model retired
             exhaustedUntil.set(entry.id, Date.now() + SKIP_MS);
-            console.warn(`[llm] ${entry.id} HTTP ${res.status}: ${text.slice(0, 200)}`);
           } else if (res.status >= 400 && res.status < 500 && res.status !== 429) {
             skipThisCall.add(entry.id);
-            console.warn(`[llm] ${entry.id} HTTP ${res.status}: ${text.slice(0, 200)}`);
           }
           continue;
         }
@@ -184,12 +190,12 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
           // A stream that stalls or breaks before any text was shown can be retried on the next model; after
           // text has been shown it can't (the user would see it twice).
           if (opts.signal?.aborted || yielded) throw e;
-          lastError = `${entry.id}: ${ctrl.signal.aborted ? `stalled for ${stallMs / 1000}s` : (e?.message ?? e)}`;
+          lastError = note(`${entry.id}: ${ctrl.signal.aborted ? `stalled for ${stallMs / 1000}s` : (e?.message ?? e)}`);
           continue;
         }
         if (empty) {
           lastEmpty = empty;
-          lastError = `${entry.id}: empty response`;
+          lastError = note(`${entry.id}: empty response`);
           skipThisCall.add(entry.id);
           continue;
         }

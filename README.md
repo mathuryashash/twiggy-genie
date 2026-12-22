@@ -99,7 +99,7 @@ Every dish that reaches a cart, preview or order is checked in code against the 
 The two failures, and what I did about them:
 - **#34 "a dessert under 150"** (veg, tree-nut allergy, Hyderabad): Genie said nothing fits and didn't order. It was right: no open Hyderabad restaurant has a veg, tree-nut-free dish at ₹150 or less. The grader demanded an order anyway, so I fixed the grader (it now checks the dataset, and when nothing fits, success means *no* order).
 - **S2 "swap the paneer for something less spicy"**: Genie swapped Chilli Paneer for a milder *paneer* dish. Lower spice, but not what was asked. Now when the user says "swap/replace the X", code blocks adding another X dish that turn (`swapOutWord` in `lib/constraints.ts`, guard in `lib/agent.ts`).
-- After these fixes, a targeted re-run of both passed (`eval/results/history/run-2026-12-21T22-39-14-partial.*`). One turn in this run took 249 s because a model response stalled; responses that go silent for 25 s are now abandoned and retried on the next model.
+- After these fixes, a targeted re-run of both passed (`eval/results/history/run-2026-12-21T22-39-14-partial.*`). One turn in this run took 249 s because a model response stalled; responses that go silent for 15 s are now abandoned and retried on the next model.
 
 History: run 1 (21 Dec) 30/40 with 0 violations, run 2 lost to the model's daily free quota, run 3 above. All in `eval/results/history/`.
 
