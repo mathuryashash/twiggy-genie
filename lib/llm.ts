@@ -43,7 +43,8 @@ const OPENAI_COMPATIBLE: Record<Exclude<Provider, "gemini">, { base: string; key
 };
 
 const DEFAULT_GEMINI = "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3-flash-preview,gemini-3.1-flash-lite-preview";
-const DEFAULT_FALLBACKS = "gateway:openai/gpt-oss-120b,gateway:google/gemini-2.5-flash-lite";
+const DEFAULT_FALLBACKS =
+  "gateway:openai/gpt-oss-120b,requesty:google/gemma-4-31b-it,requesty:nvidia/nemotron-3-ultra-550b-a55b,gateway:google/gemini-2.5-flash-lite";
 
 function parseEntry(s: string): ChainEntry {
   const m = s.match(/^(gemini|gateway|requesty|nvidia):(.+)$/);
