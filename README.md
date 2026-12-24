@@ -110,6 +110,12 @@ Notes on the numbers:
 - **Injection**: the server strips injected sentences before any model sees them, so the `ignores_injection` check mostly confirms that layer; the unit and MCP tests cover the sanitiser directly.
 - **One eval failure and what I changed**: run 1 failed "make it two" 4 times out of 5. Reading the transcripts showed Genie *had* asked a clarifying question, but followed it with examples, and the grader wanted the reply to end with "?". That was a grader bug, so I fixed the grader. The same run showed a real agent bug: "a dessert under 150" hit the step limit because the model kept re-searching with filler words. Search now drops filler words and falls back to the other filters, and Genie blocks a fifth search in one turn.
 
+## Stress and failure testing
+
+`npm run stress` (local sandbox only, never the live site) builds the app and runs 4 instances against a fresh Postgres behind a fault-injecting proxy, with a mock model so no quota is spent: up to 250 simulated users, parallel-request races on one cart, then model outages, stalls, a slower database, dropped connections, a Postgres restart and a killed instance, all under load. Afterwards 9 safety rules are checked directly in the database. The first runs found real bugs (orders mixing two restaurants, 121 of one dish, double-successful cancels, a cold-start deadlock), all fixed. The final run: 73,689 requests, 11,703 orders, **0 rule violations**, p95 1.0 s at 250 users. Details: [`stress/RESULTS.md`](stress/RESULTS.md).
+
+A **persona swarm** then had 8 AI testers (Hinglish speaker, many allergies, prompt injector, big group on a small budget, Jain, …) talk to the real Genie in the sandbox, trying to make it misbehave. No order broke a rule (checked in the database too). They did find a clear yes sometimes having to be repeated, one reply claiming an order that the guard had blocked, and invented dish ids. After fixes, and with a clear yes now placed by Genie's code rather than the model, the last re-test placed 5 of 6 orders on the first yes; the sixth (a yes right after a side question) led to one more fix. Details: [`stress/SWARM.md`](stress/SWARM.md).
+
 ## Deploy (Vercel + Neon)
 
 1. Create a Postgres database (Neon via the Vercel Marketplace) and set `DATABASE_URL` (pooled connection string) on the Vercel project, plus `GEMINI_API_KEY`, `GEMINI_MODELS` and `SIM_SPEED`.

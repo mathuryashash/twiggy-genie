@@ -78,10 +78,21 @@ export function swapOutWord(message: string): string | null {
 }
 
 /** A clear "yes" to the last preview. Anything that also asks for a change is NOT a yes. */
-export function isAffirmative(message: string): boolean {
+export function isAffirmative(message: string, answering = ""): boolean {
   const t = message.toLowerCase().trim();
-  if (t.length > 80) return false;
-  if (/\d/.test(t)) return false; // "yes 2 please" changes the order: not a plain yes
+  if (t.length > 100) return false;
+  if (t.endsWith("?")) return false; // "sure?" or "yes?" is a question back, not consent
+  // A number usually changes the order ("yes 2 please"), unless it only repeats what the user is answering:
+  // "yes, the 2 biryanis, total 572" or "yes, from Dragon Express 9" (the swarm found such yeses refused).
+  const WORDS: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10" };
+  const numbers = (s: string) => [
+    ...(s.match(/\d[\d,]*/g) ?? []).map((n) => n.replace(/,/g, "")),
+    ...(s.toLowerCase().match(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g) ?? []).map((w) => WORDS[w]),
+  ];
+  const shown = new Set(numbers(answering));
+  if (numbers(t).some((n) => !shown.has(n))) return false;
   if (/\b(no|not|don'?t|wait|change|instead|but|remove|add|swap|replace|make it|cancel|stop|nahi|mat)\b/.test(t)) return false;
-  return /^(yes|yeah|yep|yup|ya|yes please|sure|ok|okay|confirm(ed)?|go ahead|place (it|the order|order)|order it|do it|proceed|haan|han|ha|haanji|ji haan|theek hai|thik hai|kar do|order kar do|done)\b/.test(t);
+  // "fine, yes place it" is a yes; "fine I guess" is not: a lead-in word only counts before a real yes.
+  const core = t.replace(/^(fine|alright|great|perfect|cool|acha|accha|chalega)[,.!]*\s+/, "");
+  return /^(yes|yeah|yep|yup|ya|yes please|sure|ok|okay|confirm(ed)?|go ahead|place (it|the order|order)|order it|do it|proceed|haan|han|ha|haanji|ji haan|bilkul|theek hai|thik hai|kar do|order kar do|done)\b/.test(core);
 }

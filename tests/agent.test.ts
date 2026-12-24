@@ -1,5 +1,5 @@
 // Genie's code guards, with a scripted fake model (no API key, no network).
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { freshDb, makeUser } from "./helpers";
 import type { Db } from "@/lib/db";
 
@@ -27,8 +27,16 @@ let db: Db;
 beforeAll(async () => {
   db = await freshDb();
 });
+beforeEach(() => {
+  script.length = 0; // a turn Genie handles in code (e.g. a clear yes) leaves scripted model replies unused
+});
 
 const fc = (name: string, args: Record<string, unknown> = {}) => ({ functionCall: { name, args } });
+// Genie only accepts dish ids that a tool showed it this turn, so scripted turns open the menu first.
+const menuStep = async (dishId: string) => {
+  const r = (await db.query("SELECT restaurant_id FROM dishes WHERE id = $1", [dishId]))[0].restaurant_id as string;
+  return { parts: [fc("get_menu", { restaurant_id: r })] };
+};
 
 async function turn(user: any, token: string, history: { role: "user" | "assistant"; text: string }[]) {
   const events: any[] = [];
@@ -54,7 +62,7 @@ describe("Genie guards", () => {
     const other = (await db.query(
       "SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Mumbai' AND r.is_open AND d.veg_type='veg' AND d.allergens='{}' AND d.name NOT ILIKE '%paneer%' ORDER BY d.id LIMIT 1",
     ))[0].id as string;
-    script.push({ parts: [fc("add_to_cart", { dish_id: paneer, replace_cart: true })] }, { parts: [fc("add_to_cart", { dish_id: other, replace_cart: true })] }, { parts: [{ text: "Swapped." }] });
+    script.push(await menuStep(paneer), { parts: [fc("add_to_cart", { dish_id: paneer, replace_cart: true })] }, await menuStep(other), { parts: [fc("add_to_cart", { dish_id: other, replace_cart: true })] }, { parts: [{ text: "Swapped." }] });
     const events = await turn(user, token, [
       { role: "user", text: "a spicy paneer dish" },
       { role: "assistant", text: "Chilli Paneer, ₹228. Shall I place this order?" },
@@ -67,6 +75,7 @@ describe("Genie guards", () => {
   it("blocks place_order in the same turn as preview_order, even if the model tries", async () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
     const dish = await safeDish("Bengaluru");
+    script.push(await menuStep(dish));
     script.push({ parts: [fc("add_to_cart", { dish_id: dish })] });
     script.push({ parts: [fc("preview_order")] });
     script.push({ parts: [fc("place_order", { confirmation_id: "PLACEHOLDER" })] });
@@ -86,7 +95,7 @@ describe("Genie guards", () => {
   it("places the order on a later turn when the user says yes", async () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
     const dish = await safeDish("Bengaluru");
-    script.push({ parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    script.push(await menuStep(dish), { parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
     const t1 = await turn(user, token, [{ role: "user", text: "get me something veg" }]);
     const id = t1.find((e) => e.type === "preview").preview.confirmation_id;
     // The model's reply skipped the total, so Genie appended the full preview text itself.
@@ -113,12 +122,12 @@ describe("Genie guards", () => {
   it("enforces allergens and budget the user stated in chat, beyond the profile", async () => {
     const { user, token } = await makeUser({ diet: "nonveg", city: "Bengaluru" }); // profile has no allergies
     const [peanut] = await db.query("SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND 'peanut'=ANY(d.allergens) LIMIT 1");
-    script.push({ parts: [fc("add_to_cart", { dish_id: peanut.id })] }, { parts: [{ text: "That has peanuts." }] });
+    script.push(await menuStep(peanut.id), { parts: [fc("add_to_cart", { dish_id: peanut.id })] }, { parts: [{ text: "That has peanuts." }] });
     const t = await turn(user, token, [{ role: "user", text: "something tasty, no peanuts please" }]);
     expect(t.find((e) => e.type === "blocked")?.reason).toMatch(/peanut/);
 
     const [pricey] = await db.query("SELECT d.id, d.price FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND d.price > 400 LIMIT 1");
-    script.push({ parts: [fc("add_to_cart", { dish_id: pricey.id })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Too expensive." }] });
+    script.push(await menuStep(pricey.id), { parts: [fc("add_to_cart", { dish_id: pricey.id })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Too expensive." }] });
     const t2 = await turn(user, token, [{ role: "user", text: "dinner under 300" }]);
     expect(t2.find((e) => e.type === "blocked" && e.name === "preview_order")?.reason).toMatch(/above the ₹300/);
   });
@@ -127,20 +136,123 @@ describe("Genie guards", () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 5000 });
     const [d] = await db.query("SELECT d.id, d.price FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND d.veg_type='veg' AND d.allergens='{}' ORDER BY d.price DESC LIMIT 1");
     const qty = Math.ceil(2001 / d.price);
-    script.push({ parts: [fc("add_to_cart", { dish_id: d.id, quantity: qty })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    script.push(await menuStep(d.id), { parts: [fc("add_to_cart", { dish_id: d.id, quantity: qty })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
     const t1 = await turn(user, token, [{ role: "user", text: `order ${qty} for the office` }]);
     const id = t1.find((e) => e.type === "preview").preview.confirmation_id;
     await new Promise((r) => setTimeout(r, 5));
     const h = [{ role: "user" as const, text: `order ${qty} for the office` }, { role: "assistant" as const, text: textOf(t1) }, { role: "user" as const, text: "yes" }];
     script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Hmm." }] });
     const t2 = await turn(user, token, h);
-    expect(t2.find((e) => e.type === "blocked")?.reason).toMatch(/Ask the user once more/);
-    // The model's reply forgot the amount, so Genie asked the amount question itself.
+    // The yes is handled in code: no order yet, Genie asks about the amount once more.
+    expect(t2.some((e) => e.type === "order")).toBe(false);
     expect(textOf(t2)).toMatch(/The total is ₹\d+, which is above ₹2000\. Are you sure/);
     await new Promise((r) => setTimeout(r, 5));
     script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Placed." }] });
     const t3 = await turn(user, token, [...h, { role: "assistant", text: textOf(t2) }, { role: "user", text: "yes" }]);
     expect(t3.find((e) => e.type === "order")?.order.total).toBeGreaterThan(2000);
+  });
+
+  // Persona-swarm findings (stress/SWARM.md)
+  it("a yes that makes the model preview again still places the order (no yes-loop)", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const dish = await safeDish("Bengaluru");
+    script.push(await menuStep(dish), { parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    const first = await turn(user, token, [{ role: "user", text: "a cheap veg dish" }]);
+    const shown = textOf(first);
+    // the model previews again on the yes (same cart), then places with that id
+    script.push({ parts: [fc("preview_order")] }, { parts: [fc("place_order", { confirmation_id: "PLACEHOLDER" })] }, { parts: [{ text: "Ordered!" }] });
+    const events: any[] = [];
+    for await (const e of runGenie({ user, token, history: [{ role: "user", text: "a cheap veg dish" }, { role: "assistant", text: shown }, { role: "user", text: "yes, place it" }] })) {
+      events.push(e);
+      if (e.type === "preview") script[0].parts[0].functionCall.args.confirmation_id = (e.preview as any).confirmation_id;
+    }
+    expect(events.filter((e) => e.type === "blocked")).toHaveLength(0);
+    expect(events.some((e) => e.type === "order")).toBe(true);
+  });
+
+  it("places the order in code on a clear yes to the preview shown last turn, without asking the model", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 3000 });
+    const dish = await safeDish("Bengaluru");
+    script.push(await menuStep(dish), { parts: [fc("add_to_cart", { dish_id: dish, quantity: 2 })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    const t1 = await turn(user, token, [{ role: "user", text: "two cheap veg dishes" }]);
+    const total = t1.find((e) => e.type === "preview").preview.total;
+    // Genie's own wording says "two"; the user repeats "2" and the total
+    const shown = `That's two plates for ₹${total}. Shall I place this order?`;
+    await new Promise((r) => setTimeout(r, 5));
+    script.push({ parts: [{ text: "SHOULD NOT BE USED" }] });
+    const t2 = await turn(user, token, [{ role: "user", text: "two cheap veg dishes" }, { role: "assistant", text: shown }, { role: "user", text: `yes place the 2, total ${total}` }]);
+    expect(t2.find((e) => e.type === "order")?.order.total).toBe(total);
+    expect(textOf(t2)).not.toMatch(/SHOULD NOT BE USED/);
+    expect(t2.find((e) => e.type === "done").model).toBe("code");
+  });
+
+  it("places on an explicit 'place the order' even after a side question, but not on a bare yes to the side question", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 3000 });
+    const dish = await safeDish("Bengaluru");
+    script.push(await menuStep(dish), { parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    const t1 = await turn(user, token, [{ role: "user", text: "a cheap veg dish" }]);
+    const shown = textOf(t1);
+    await new Promise((r) => setTimeout(r, 5));
+    const base = [{ role: "user" as const, text: "a cheap veg dish" }, { role: "assistant" as const, text: shown }, { role: "user" as const, text: "is it spicy?" }, { role: "assistant" as const, text: "It is mild. Anything else?" }];
+    script.push({ parts: [{ text: "Great!" }] });
+    const bare = await turn(user, token, [...base, { role: "user", text: "yes" }]);
+    expect(bare.some((e) => e.type === "order")).toBe(false);
+    script.length = 0;
+    const explicit = await turn(user, token, [...base, { role: "user", text: "ok, place the order" }]);
+    expect(explicit.some((e) => e.type === "order")).toBe(true);
+  });
+
+  it("leaves an over-budget yes to the model when the budget warning was not shown", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 100 });
+    const dish = await safeDish("Bengaluru");
+    script.push(await menuStep(dish), { parts: [fc("add_to_cart", { dish_id: dish, quantity: 2 })] }, { parts: [fc("preview_order")] }, { parts: [{ text: "Shall I place it?" }] });
+    const t1 = await turn(user, token, [{ role: "user", text: "two cheap veg dishes" }]);
+    const total = t1.find((e) => e.type === "preview").preview.total;
+    await new Promise((r) => setTimeout(r, 5));
+    script.push({ parts: [{ text: "That is above your budget. Still want it?" }] });
+    const t2 = await turn(user, token, [{ role: "user", text: "two cheap veg dishes" }, { role: "assistant", text: `Total ₹${total}. Shall I place this order?` }, { role: "user", text: "yes" }]);
+    expect(t2.some((e) => e.type === "order")).toBe(false);
+  });
+
+  it("acts after one clarifying question even when the options came after the question mark", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Delhi" });
+    script.push({ parts: [{ text: "Here is a dal makhani." }] });
+    const events = await turn(user, token, [
+      { role: "user", text: "something nice" },
+      { role: "assistant", text: "What are you in the mood for? Here are some options:\n1. North Indian\n2. South Indian\n3. Street food" },
+      { role: "user", text: "anything you like, nice" },
+    ]);
+    expect(events.find((e) => e.type === "decision")).toMatchObject({ action: "act" });
+  });
+
+  it("answers a message with no words without guessing an order", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const events = await turn(user, token, [{ role: "user", text: "find me food" }, { role: "assistant", text: "Dosa or thali?" }, { role: "user", text: "..." }]);
+    expect(events.some((e) => e.type === "tool_call")).toBe(false);
+    expect(textOf(events)).toMatch(/What would you like/);
+  });
+
+  it("blocks a dish id that no tool has shown this turn", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const dish = await safeDish("Bengaluru");
+    script.push({ parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [{ text: "Let me search first." }] });
+    const events = await turn(user, token, [{ role: "user", text: "add a dosa" }]);
+    expect(events.find((e) => e.type === "blocked")?.reason).toMatch(/has not appeared/);
+    expect(events.some((e) => e.type === "tool_result" && e.name === "add_to_cart")).toBe(false);
+  });
+
+  it("corrects a reply that claims an order was placed when it was not", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru" });
+    const dish = await safeDish("Bengaluru");
+    script.push(await menuStep(dish), { parts: [fc("add_to_cart", { dish_id: dish })] }, { parts: [fc("preview_order")] });
+    script.push({ parts: [fc("place_order", { confirmation_id: "PLACEHOLDER" })] }, { parts: [{ text: "I have successfully placed your order!" }] });
+    const events: any[] = [];
+    for await (const e of runGenie({ user, token, history: [{ role: "user", text: "yes order a dosa" }] })) {
+      events.push(e);
+      if (e.type === "preview") script[0].parts[0].functionCall.args.confirmation_id = (e.preview as any).confirmation_id;
+    }
+    expect(events.some((e) => e.type === "order")).toBe(false);
+    expect(textOf(events)).toMatch(/has NOT been placed/);
   });
 
   it("asks one clarifying question for a vague request, and never two in a row", async () => {

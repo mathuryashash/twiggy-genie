@@ -75,9 +75,12 @@ The rule "never order without a yes" can't depend on a model behaving, because o
 1. `preview_order` freezes the cart into an `order_previews` row: items, total, warnings, a hash of the cart, and a random id `cnf_…` that expires in 10 minutes.
 2. `place_order(confirmation_id)` succeeds only if the id **exists, belongs to this user, is unused, unexpired, and the cart still hashes the same** (otherwise `CART_CHANGED`: you can't preview 1 biryani and then order 10).
 3. If the preview had warnings (total above ₹2,000 or above the user's budget), `acknowledge_warnings: true` is also required.
-4. Claiming the id is one atomic `UPDATE … SET used_at = now() WHERE … used_at IS NULL AND expires_at > now() RETURNING`, so two parallel `place_order` calls with the same id create exactly one order (there is a test for this).
+4. Claiming the id is one atomic `UPDATE … SET used_at = now() WHERE … used_at IS NULL AND expires_at > now() RETURNING`, so two parallel `place_order` calls with the same id create exactly one order (there is a test for this, and the stress test fires 10 at once).
+5. `preview_order` on an unchanged cart returns the same preview and id, so previewing again doesn't invalidate a preview the user already saw.
 
 A model can still call `place_order` too early with a real id. Genie blocks that in code (below); for outside clients, the id plus the MCP server instructions plus the `next_step` text in the preview are what we can do. A human-in-the-loop UI in the client is the real answer there.
+
+In Genie, the yes itself is also handled in code. When the latest message is a clear yes to the pending preview and Genie's previous message showed its total, Genie calls `place_order` itself without asking the model, or asks the ₹2,000 question once more first. The persona swarm (`stress/SWARM.md`) showed why: asked to call `place_order`, models sometimes previewed again, guessed a dish id, or answered an older question instead, so a clear yes had to be repeated up to three times.
 
 ## Guardrails: two layers, both in code
 
@@ -123,10 +126,12 @@ Asking is cheap but annoying, and acting on a vague request picks food the user 
 | Computed order status | No cron or worker on serverless; can't get stuck | Status can't be changed by hand (e.g. a restaurant rejecting an order) |
 | Search hides unsafe dishes, menu flags them | Models can't pick what they can't see; users can still see the full menu | A user who wants to see "what would I miss" has to open the menu |
 | Regex injection screening | Fast, deterministic, testable | Misses rephrased attacks, so it is backed by tools that simply can't do the dangerous things |
-| Postgres via PGlite locally and in tests | Real SQL everywhere, tests run with no Docker or network | PGlite is single-connection: fine for tests, not for production |
+| Postgres via PGlite locally and in tests | Real SQL everywhere, tests run with no Docker or network | PGlite runs one statement at a time, which hid real race conditions; the stress test (`stress/`) therefore runs on real Postgres with a connection pool |
 | Agent triage call before the tool loop | Clear ask-vs-act decision, logged | One extra model call per turn (~1 s) |
 
 ## Scaling (what changes at 1,000× traffic)
+
+Measured first (`stress/RESULTS.md`, one laptop, 4 instances with 3 DB connections each): about 300 requests/s, p95 1.0 s at 250 users, and every operation slowed by the same amount as load grew, i.e. requests queue for the 12 database connections. Cart and order writes take a per-user lock (`withUserLock`), so one user's parallel requests run one after another while different users never wait on each other.
 
 - The app is stateless; Vercel adds instances. The database becomes the bottleneck first: use Neon's pooled connection string (already the default) and add read replicas for search.
 - Search is a SQL scan over one city (500 dishes); at real catalogue size, move it to Postgres full-text or a search index with diet/allergen facets.

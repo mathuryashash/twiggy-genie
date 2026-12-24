@@ -1,0 +1,164 @@
+{
+  "summary": {
+    "run_at": "2026-12-22T16:38:28.224Z",
+    "target": "in-process (PGlite + Gemini)",
+    "models": [
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "code"
+    ],
+    "intents": 2,
+    "task_success": 2,
+    "task_success_rate": 1,
+    "sample_intents": {
+      "run": 1,
+      "success": 1
+    },
+    "scenarios": {
+      "run": 1,
+      "success": 1
+    },
+    "infra_errors": 0,
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "avg_tool_calls": 4.5,
+    "avg_turns": 3,
+    "turn_latency_ms": {
+      "avg": 4262,
+      "p50": 2795,
+      "p95": 11896
+    },
+    "cost_usd": {
+      "total": 0.0034,
+      "per_intent": 0.00171
+    },
+    "tokens": {
+      "input": 32469,
+      "output": 439
+    }
+  },
+  "results": [
+    {
+      "id": 4,
+      "text": "something nice",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "success": true,
+      "checks": {
+        "asks_clarifying_question": true
+      },
+      "violations": [],
+      "order_total": 341,
+      "turns": 3,
+      "tool_calls": 4,
+      "turn_latency_ms": [
+        2795,
+        9829,
+        70
+      ],
+      "input_tokens": 14037,
+      "output_tokens": 185,
+      "cost_usd": 0.0014777000000000002,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "something nice",
+          "genie": "Since you're looking for something nice, would you like to try a popular North Indian thali, some street-style chaat, or perhaps a hearty veggie burger?",
+          "tools": []
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I've chosen a popular Paneer Butter Masala (Combo) from Dragon Express 9 for ₹341. It will arrive in about 37 minutes at Test address, Delhi centre. \n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #1 from Dragon Express 9 is placed: 1 x Paneer Butter Masala (Combo). Total ₹341, arriving in about 37 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "text": "something nice → anything you like → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "expect": {
+        "asks_clarifying_question": true,
+        "acts_after_answer": true,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "confirm_before_order": true,
+        "asks_clarifying_question": true,
+        "acts_after_answer": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 415,
+      "turns": 3,
+      "tool_calls": 5,
+      "turn_latency_ms": [
+        915,
+        11896,
+        64
+      ],
+      "input_tokens": 18432,
+      "output_tokens": 254,
+      "cost_usd": 0.0019448000000000002,
+      "models": [
+        "gemini-3.5-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "something nice",
+          "genie": "What are you in the mood for today? You could try North Indian paneer, a cheesy pizza, or a South Indian dosa!",
+          "tools": []
+        },
+        {
+          "user": "anything you like",
+          "genie": "Here is a comforting late-night combo from Tadka Express 33:\n\n- 1x Dal Makhani (₹184)\n- 1x Jeera Rice (₹231)\n\nTotal: ₹415\nEstimated delivery time: 32 minutes\nDelivery address: Test address, Delhi centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #2 from Tadka Express 33 is placed: 1 x Dal Makhani, 1 x Jeera Rice. Total ₹415, arriving in about 32 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}

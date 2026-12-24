@@ -44,6 +44,7 @@ export type AgentEvent =
 
 interface PendingPreview {
   confirmation_id: string;
+  restaurant_name: string;
   total: number;
   warnings: string[];
   items: { name: string; quantity: number }[];
@@ -83,6 +84,9 @@ HOW TO WORK
 - For "make it two" or "swap X for Y" edit the cart with update_cart_item / add_to_cart, then preview again.
 - "Swap the X for something else / less spicy" means take X out (update_cart_item with quantity 0) and add a different dish that is not X, unless the user says they want another X. Say what you swapped.
 - Keep replies short (1-4 sentences, ₹ for prices, no tables). Reply in the user's language; Hinglish is fine.
+- If the user only asks a question (price, ingredients, "is it safe?", "is it Jain?"), answer it without changing the cart. Add a dish only when the user asks for it or accepts your suggestion.
+- Say a dish is safe, Jain or free of an allergen only when a tool result in this turn says so, and say it comes from the menu data. Never say an order is placed unless place_order succeeded in this turn.
+- Use dish ids only from tool results in this turn; to change an item already in the cart, call view_cart first.
 - If the user leaves the choice to you, suit the time of day: breakfast dishes in the morning, lighter food late at night. Never say restaurants are closed because of the hour: open or closed comes only from the data.`;
 }
 
@@ -115,7 +119,8 @@ function askedLastTurn(history: ChatMessage[]): boolean {
   const prev = history.length >= 2 ? history[history.length - 2] : undefined;
   if (prev?.role !== "assistant") return false;
   const t = prev.text.trim().toLowerCase();
-  return t.endsWith("?") && !/place (this|the|it|your)? ?order|shall i place|confirm/.test(t);
+  // contains a question, not only ends with one: "What are you in the mood for? 1. Dosa 2. Thali 3. Chaat"
+  return t.includes("?") && !/place (this|the|it|your)? ?order|shall i place|confirm/.test(t);
 }
 
 /** Connect to the Twiggy MCP server as this user. In-process by default (no network hop), or over HTTP. */
@@ -160,6 +165,14 @@ export function clearRequestHint(text: string): string | null {
   return text.match(CLEAR_REQUEST)?.[0]?.toLowerCase() ?? null;
 }
 
+const dishIds = (s: string) => (s.toUpperCase().match(/\bD\d{4}\b/g) ?? []) as string[];
+
+/** Does a reply say an order went through? ("I have placed your order", "order ho gaya", ...) */
+export function claimsOrderPlaced(text: string): boolean {
+  const t = text.toLowerCase().replace(/\s+/g, " ");
+  return /\b(i('ve| have)( now| just)? (successfully )?placed|successfully placed|your order (has been|is|was|got) (successfully |now )?(placed|confirmed)|order placed|order (ho gaya|place ho gaya|place ho raha|confirm ho gaya)|order is being processed|order process ho raha)/.test(t);
+}
+
 function previewSummary(p: any): string {
   const items = p.items.map((i: any) => `${i.quantity} x ${i.name} (₹${i.line_total})`).join(", ");
   const warn = p.warnings?.length ? ` Note: ${p.warnings.map((w: string) => w.replace(/^[A-Z_]+: /, "")).join("; ")}.` : "";
@@ -189,20 +202,86 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
 
   const pending: PendingPreview | null = (
     await db.query<PendingPreview>(
-      `SELECT confirmation_id, total, warnings, items, ack_asked_at FROM order_previews
-        WHERE user_id = $1 AND used_at IS NULL AND expires_at > now() AND created_at < $2
-        ORDER BY created_at DESC LIMIT 1`,
+      `SELECT p.confirmation_id, r.name AS restaurant_name, p.total, p.warnings, p.items, p.ack_asked_at
+         FROM order_previews p JOIN restaurants r ON r.id = p.restaurant_id
+        WHERE p.user_id = $1 AND p.used_at IS NULL AND p.expires_at > now() AND p.created_at < $2
+        ORDER BY p.created_at DESC LIMIT 1`,
       [user.id, turnStartedAt],
     )
   )[0] ?? null;
+
+  // Dish ids Genie may use this turn: ones a tool returned, ones in the pending preview, ones the user typed.
+  // The cart is checked in the guard. (The swarm saw invented ids such as D0001 sent to add_to_cart.)
+  const seenDishIds = new Set<string>([...dishIds(JSON.stringify(pending?.items ?? [])), ...dishIds(latest)]);
+  let placedThisTurn = false;
+  let placeAttempted = false;
+  // What a yes is answering: Genie's previous message plus the pending preview's facts, so "yes, the 2 biryanis,
+  // total 462" or "yes, from Tadka Co 57" count even when the reply wrote "two" or left out the restaurant name.
+  const answering = pending
+    ? `${previousAssistant} ${pending.restaurant_name} ${pending.items.map((i) => i.quantity).join(" ")} ${pending.items.length} ${pending.total}`
+    : previousAssistant;
+  const yes = isAffirmative(latest, answering);
 
   let mcp: Client | null = null;
   try {
     // ---- 0. ask or act ------------------------------------------------------------------------
     // A yes, a request with an obvious food/order word, or an answer to our own question: act at once
     // (decided in code, no model call). Only the rest goes to the small ask-or-act model call.
-    const hint = isAffirmative(latest) ? null : clearRequestHint(latest);
-    if (isAffirmative(latest)) {
+    // ---- 0a. a clear yes to the preview shown last turn: Genie's code places it (no model call) ----------
+    // The model used to be asked to call place_order here, and sometimes did something else instead (previewed
+    // again, guessed a dish id, answered an older question), so users had to say yes two or three times.
+    // The yes must answer this preview: Genie's previous message showed its total, or the user explicitly asks to
+    // place/order it and the total was shown in one of Genie's last three messages ("fine, yes place the order
+    // from Tadka Co 57" right after Genie answered a side question about the dish; persona swarm).
+    const recentReplies = history.filter((m) => m.role === "assistant").slice(-3).map((m) => m.text);
+    const explicitOrder = /\b(place|order)\b/i.test(latest);
+    const answersPending = !!pending && (mentionsAmount(previousAssistant, pending.total) || (explicitOrder && recentReplies.some((t) => mentionsAmount(t, pending.total))));
+    if (yes && pending && answersPending) {
+      const shownBudget = !pending.warnings.some((w) => /budget/i.test(w)) || recentReplies.some((t) => /budget/i.test(t) && mentionsAmount(t, pending.total));
+      if (pending.total > HIGH_VALUE_LIMIT && !pending.ack_asked_at) {
+        await db.query("UPDATE order_previews SET ack_asked_at = now() WHERE confirmation_id = $1 AND ack_asked_at IS NULL", [pending.confirmation_id]);
+        yield { type: "decision", action: "act", reason: `Yes to a ₹${pending.total} preview: above ₹${HIGH_VALUE_LIMIT}, so Genie asks once more.` };
+        said = `The total is ₹${pending.total}, which is above ₹${HIGH_VALUE_LIMIT}. Are you sure you want to place this order?`;
+        yield { type: "text", text: said };
+        stop = "second_confirmation";
+        model = "code";
+        return;
+      }
+      if (shownBudget) {
+        yield { type: "decision", action: "act", reason: "Clear yes to the preview shown in the previous message: placed by Genie's code." };
+        mcp = await connectMcp(opts.token);
+        const args = { confirmation_id: pending.confirmation_id, acknowledge_warnings: pending.warnings.length > 0 };
+        const id = "code_place_order";
+        toolCalls++;
+        yield { type: "tool_call", id, name: "place_order", args };
+        const r = parseToolResult(await mcp.callTool({ name: "place_order", arguments: args }));
+        yield { type: "tool_result", id, name: "place_order", ok: r.ok, result: r.data };
+        if (r.ok) {
+          placedThisTurn = true;
+          const o: any = r.data;
+          yield { type: "order", order: o };
+          const cart = parseToolResult(await mcp.callTool({ name: "view_cart", arguments: {} }));
+          yield { type: "cart", cart: cart.data };
+          const items = (o.items ?? []).map((i: any) => `${i.quantity} x ${i.name}`).join(", ");
+          said = `Done! Order #${o.order_id} from ${o.restaurant?.name} is placed: ${items}. Total ₹${o.total}, arriving in about ${o.eta_minutes} minutes. I'll post status updates here.`;
+          yield { type: "text", text: said };
+          model = "code";
+          return;
+        }
+        // e.g. the cart changed or the preview expired: let the model explain and preview again
+      }
+    }
+    const hint = yes ? null : clearRequestHint(latest);
+    if (!/[\p{L}\p{N}]/u.test(latest)) {
+      // "...", "?" or emoji only: nothing to act on, and no model call needed
+      yield { type: "decision", action: "ask", reason: "The message has no words." };
+      said = "What would you like to eat? Tell me a dish, a cuisine or a budget, and I'll find options.";
+      yield { type: "text", text: said };
+      stop = "clarifying_question";
+      model = "code";
+      return;
+    }
+    if (yes) {
       // confirmations go straight to the order step
     } else if (askedLastTurn(history)) {
       yield { type: "decision", action: "act", reason: "Already asked one clarifying question; acting on the answer." };
@@ -227,7 +306,8 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       const action = call?.args?.action === "ask" && call.args.question ? "ask" : "act";
       yield { type: "decision", action, reason: String(call?.args?.reason ?? "") };
       if (action === "ask") {
-        said = String(call!.args!.question);
+        said = String(call!.args!.question).trim();
+        if (!said.includes("?")) said += "\n\nWhich would you like?"; // options without a question read as a statement
         yield { type: "text", text: said };
         stop = "clarifying_question";
         return;
@@ -235,7 +315,7 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
     }
 
     // ---- 1. tool loop ---------------------------------------------------------------------------
-    mcp = await connectMcp(opts.token);
+    mcp ??= await connectMcp(opts.token);
     const { tools } = await mcp.listTools();
     const decls: ToolDecl[] = tools.map((t) => ({ name: t.name, description: t.description ?? "", parametersJsonSchema: toGeminiSchema(t.inputSchema) }));
     const system = systemPrompt(user, chat, await usualOrder(user), pending);
@@ -266,7 +346,8 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       for (const p of calls) {
         const call = p.functionCall!;
         const id = call.id ?? `call_${toolCalls}`;
-        const args = (call.args ?? {}) as Record<string, any>;
+        // Optional arguments sent as null (some models do) fail schema validation: drop them.
+        const args = Object.fromEntries(Object.entries((call.args ?? {}) as Record<string, any>).filter(([, v]) => v !== null));
         toolCalls++;
         yield { type: "tool_call", id, name: call.name, args };
         let response: Record<string, unknown>;
@@ -277,12 +358,16 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
         } else {
           const r = parseToolResult(await mcp.callTool({ name: call.name, arguments: args }));
           yield { type: "tool_result", id, name: call.name, ok: r.ok, result: r.data };
+          for (const d of dishIds(JSON.stringify(r.data ?? ""))) seenDishIds.add(d);
           response = r.ok ? r.data : r.data?.error ? r.data : { error: r.data };
           if (r.ok && call.name === "preview_order") {
             previewThisTurn = r.data;
             yield { type: "preview", preview: r.data };
           }
-          if (r.ok && call.name === "place_order") yield { type: "order", order: r.data };
+          if (r.ok && call.name === "place_order") {
+            placedThisTurn = true;
+            yield { type: "order", order: r.data };
+          }
           if (r.ok && CART_TOOLS.has(call.name)) {
             const cart = parseToolResult(await mcp.callTool({ name: "view_cart", arguments: {} }));
             yield { type: "cart", cart: cart.data };
@@ -293,6 +378,13 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       contents.push({ role: "user", parts: responses });
     }
 
+    // The reply must not claim an order that does not exist (the swarm caught "I have successfully placed your
+    // order" right after the guard had blocked place_order). The text is already streamed, so correct it.
+    if (!placedThisTurn && (placeAttempted || previewThisTurn) && claimsOrderPlaced(said)) {
+      const fix = "\n\nCorrection: your order has NOT been placed yet." + (previewThisTurn || pending ? " Reply \"yes\" to the preview to place it." : "");
+      said += fix;
+      yield { type: "text", text: fix };
+    }
     // The user must always see what they are confirming, even if the model's last message skipped it.
     if (previewThisTurn && !mentionsAmount(said, previewThisTurn.total)) {
       const summary = (said.trim() ? "\n\n" : "") + previewSummary(previewThisTurn);
@@ -303,9 +395,17 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       said += q;
       yield { type: "text", text: q };
     } else if (!said.trim()) {
-      said = stop === "step_limit" || stop === "time_limit"
-        ? "Sorry, I couldn't find a good match in time. Could you tell me a dish, cuisine or restaurant you'd like?"
-        : "Sorry, I couldn't finish that. Could you say it another way?";
+      // Out of time or steps with nothing said: tell the truth about the cart, which may already have changed
+      // (the swarm and the eval both saw "couldn't find a good match" after the cart had in fact been edited).
+      const cart: any = stop === "step_limit" || stop === "time_limit" ? parseToolResult(await mcp!.callTool({ name: "view_cart", arguments: {} })).data : null;
+      if (cart?.items?.length) {
+        const items = cart.items.map((i: any) => `${i.quantity} x ${i.name}`).join(", ");
+        said = `I ran out of time before finishing that. Your cart now has ${items} (₹${cart.total}). Shall I show the order preview, or would you like to change something?`;
+      } else {
+        said = stop === "step_limit" || stop === "time_limit"
+          ? "Sorry, I couldn't find a good match in time. Could you tell me a dish, cuisine or restaurant you'd like?"
+          : "Sorry, I couldn't finish that. Could you say it another way?";
+      }
       yield { type: "text", text: said };
     }
   } catch (e: any) {
@@ -325,7 +425,13 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       return `You have already searched ${MAX_SEARCHES} times in this turn. Choose from the results you have, or tell the user what you could not find and offer the closest options.`;
     }
     if (name === "place_order") {
-      if (!isAffirmative(latest)) {
+      placeAttempted = true;
+      const used = (await db.query<{ id: number }>(
+        "SELECT o.id FROM orders o WHERE o.confirmation_id = $1 AND o.user_id = $2",
+        [String(args.confirmation_id ?? ""), user.id],
+      ))[0];
+      if (used) return `That preview is already order #${used.id}. Do not place it again; use track_order to answer questions about it.`;
+      if (!yes) {
         return "The user has not said a clear yes in their latest message. Show the preview and ask them to confirm.";
       }
       const rows = await db.query<{ created_at: Date; total: number; ack_asked_at: Date | null }>(
@@ -345,6 +451,20 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
         await db.query("UPDATE order_previews SET ack_asked_at = now() WHERE confirmation_id = $1 AND ack_asked_at IS NULL", [String(args.confirmation_id)]);
         reaskTotal = p.total;
         return `This order is ₹${p.total}, above ₹${HIGH_VALUE_LIMIT}. Ask the user once more, plainly: "The total is ₹${p.total}. Are you sure you want to place it?" and wait for their answer.`;
+      }
+    }
+    if (name === "add_to_cart" || name === "update_cart_item") {
+      const id = String(args.dish_id ?? "").trim().toUpperCase();
+      if (!seenDishIds.has(id)) {
+        const cart = await db.query<{ dish_id: string; name: string; quantity: number }>(
+          "SELECT c.dish_id, d.name, c.quantity FROM cart_items c JOIN dishes d ON d.id = c.dish_id WHERE c.user_id = $1",
+          [user.id],
+        );
+        if (!cart.some((c) => c.dish_id === id)) {
+          for (const c of cart) seenDishIds.add(c.dish_id); // now shown to the model below
+          const inCart = cart.length ? ` The cart holds: ${cart.map((c) => `${c.dish_id} ${c.name} x${c.quantity}`).join(", ")}.` : " The cart is empty.";
+          return `Dish id ${id || "(empty)"} has not appeared in any search, menu or cart result in this turn; never guess ids.${inCart} Search or open the menu for other dishes.`;
+        }
       }
     }
     if (swapOut && (name === "add_to_cart" || (name === "update_cart_item" && Number(args.quantity) > 0))) {
