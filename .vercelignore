@@ -3,3 +3,6 @@
 .pglite-dev
 .pglite*
 tsconfig.tsbuildinfo
+# Local stress-test sandbox (a whole Postgres cluster) and its results are not part of the app.
+stress/.sandbox
+stress/results
