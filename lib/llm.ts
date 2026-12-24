@@ -29,7 +29,7 @@ export type LlmEvent =
 // Otherwise: GEMINI_MODELS (free Gemini API, each model has its own daily quota), then LLM_FALLBACK_MODELS.
 // Entries whose provider has no credentials are skipped.
 
-type Provider = "gemini" | "gateway" | "requesty" | "nvidia";
+type Provider = "gemini" | "gateway" | "requesty" | "nvidia" | "compat";
 interface ChainEntry {
   id: string; // what logs and the eval report show
   provider: Provider;
@@ -40,6 +40,9 @@ const OPENAI_COMPATIBLE: Record<Exclude<Provider, "gemini">, { base: string; key
   gateway: { base: "https://ai-gateway.vercel.sh/v1", keyEnv: "AI_GATEWAY_API_KEY" }, // or the Vercel OIDC token
   requesty: { base: "https://router.requesty.ai/v1", keyEnv: "REQUESTY_API_KEY" },
   nvidia: { base: "https://integrate.api.nvidia.com/v1", keyEnv: "NVIDIA_API_KEY" },
+  // Any OpenAI-compatible endpoint (llama.cpp, vLLM, the stress test's mock model): base URL from
+  // COMPAT_LLM_BASE_URL, key optional.
+  compat: { base: "", keyEnv: "COMPAT_LLM_API_KEY" },
 };
 
 const DEFAULT_GEMINI = "gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3-flash-preview,gemini-3.1-flash-lite-preview";
@@ -47,7 +50,7 @@ const DEFAULT_FALLBACKS =
   "gateway:openai/gpt-oss-120b,requesty:google/gemma-4-31b-it,requesty:nvidia/nemotron-3-ultra-550b-a55b,gateway:google/gemini-2.5-flash-lite";
 
 function parseEntry(s: string): ChainEntry {
-  const m = s.match(/^(gemini|gateway|requesty|nvidia):(.+)$/);
+  const m = s.match(/^(gemini|gateway|requesty|nvidia|compat):(.+)$/);
   if (!m || m[1] === "gemini") {
     const model = m ? m[2] : s;
     return { id: model, provider: "gemini", model };
@@ -58,6 +61,7 @@ function parseEntry(s: string): ChainEntry {
 function hasCredentials(p: Provider): boolean {
   if (p === "gemini") return !!process.env.GEMINI_API_KEY;
   if (p === "gateway") return !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL);
+  if (p === "compat") return !!process.env.COMPAT_LLM_BASE_URL;
   return !!process.env[OPENAI_COMPATIBLE[p].keyEnv];
 }
 
@@ -78,6 +82,14 @@ export class LlmUnavailable extends Error {}
 // instance, instead of being retried on every call.
 const exhaustedUntil = new Map<string, number>();
 const SKIP_MS = 60 * 60 * 1000;
+
+// A model that just stalled, failed (5xx, rate limit, network) or answered with nothing goes to the back of
+// the line for a minute, so the next steps of the same turn, and other users' turns, don't each wait out the
+// same failure. It is still tried if everything ahead of it fails. (The stress test found a stalling primary
+// cost every step 4 s: chat p95 18.6 s.)
+const coolingUntil = new Map<string, number>();
+const cool = (id: string) => coolingUntil.set(id, Date.now() + Number(process.env.LLM_COOLDOWN_MS ?? 60_000));
+const isCooling = (id: string) => (coolingUntil.get(id) ?? 0) > Date.now();
 
 // Optional spacing between model calls in this process (LLM_MIN_INTERVAL_MS), to stay under a free-tier
 // requests-per-minute limit during eval runs. 0 (default) = no spacing.
@@ -127,7 +139,9 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
     return msg;
   };
   for (let round = 0; ; round++) {
-    const usable = entries.filter((e) => (exhaustedUntil.get(e.id) ?? 0) < Date.now() && !skipThisCall.has(e.id));
+    const usable = entries
+      .filter((e) => (exhaustedUntil.get(e.id) ?? 0) < Date.now() && !skipThisCall.has(e.id))
+      .sort((a, b) => Number(isCooling(a.id)) - Number(isCooling(b.id))); // stable: healthy models keep their order
     if (!usable.length) break;
     for (const entry of usable) {
       attemptStart = Date.now();
@@ -157,6 +171,7 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
         } catch (e: any) {
           if (opts.signal?.aborted) throw e;
           lastError = note(`${entry.id}: ${ctrl.signal.aborted ? `no response in ${stallMs / 1000}s` : (e?.message ?? e)}`);
+          cool(entry.id);
           continue;
         }
         if (!res.ok || !res.body) {
@@ -169,6 +184,8 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
             exhaustedUntil.set(entry.id, Date.now() + SKIP_MS);
           } else if (res.status >= 400 && res.status < 500 && res.status !== 429) {
             skipThisCall.add(entry.id);
+          } else {
+            cool(entry.id); // 429 (per-minute) or 5xx: overloaded right now
           }
           continue;
         }
@@ -192,14 +209,17 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
           // text has been shown it can't (the user would see it twice).
           if (opts.signal?.aborted || yielded) throw e;
           lastError = note(`${entry.id}: ${ctrl.signal.aborted ? `stalled for ${stallMs / 1000}s` : (e?.message ?? e)}`);
+          cool(entry.id);
           continue;
         }
         if (empty) {
           lastEmpty = empty;
           lastError = note(`${entry.id}: empty response`);
           skipThisCall.add(entry.id);
+          cool(entry.id);
           continue;
         }
+        coolingUntil.delete(entry.id);
         return;
       } finally {
         clearTimeout(timer);
@@ -230,15 +250,16 @@ async function buildRequest(entry: ChainEntry, opts: GenerateOpts): Promise<{ ur
       },
     };
   }
-  const { base, keyEnv } = OPENAI_COMPATIBLE[entry.provider];
+  const { keyEnv } = OPENAI_COMPATIBLE[entry.provider];
+  const base = entry.provider === "compat" ? process.env.COMPAT_LLM_BASE_URL!.replace(/\/+$/, "") : OPENAI_COMPATIBLE[entry.provider].base;
   // On Vercel the AI Gateway accepts the deployment's own OIDC token, so no gateway key has to be stored.
   const key = process.env[keyEnv] || (entry.provider === "gateway" ? await getVercelOidcToken() : "");
-  if (!key) throw new Error(`no credentials (${keyEnv})`);
+  if (!key && entry.provider !== "compat") throw new Error(`no credentials (${keyEnv})`);
   return {
     url: `${base}/chat/completions`,
     init: {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify(openAiBody(entry.model, opts)),
     },
   };

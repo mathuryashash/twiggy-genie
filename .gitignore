@@ -21,3 +21,6 @@ CLAUDE.md
 
 .env*
 !.env.example
+
+# local stress-test sandbox (Postgres cluster, logs)
+stress/.sandbox/

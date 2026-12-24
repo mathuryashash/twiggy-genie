@@ -54,6 +54,26 @@ describe("model client", () => {
     expect(events.at(-1)).toMatchObject({ type: "done", model: "stall-b" });
   });
 
+  it("puts a model that just stalled at the back of the line for the next calls", async () => {
+    process.env.GEMINI_MODELS = "cool-a,cool-b";
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: any) => {
+      calls.push(url.match(/models\/([\w-]+):/)![1]);
+      if (calls.length === 1) {
+        const body = new ReadableStream({
+          start(c) {
+            init.signal.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+          },
+        });
+        return new Response(body, { status: 200 });
+      }
+      return ok("hello");
+    });
+    await run(); // cool-a stalls, cool-b answers
+    await run(); // cool-a is cooling down: cool-b goes first
+    expect(calls).toEqual(["cool-a", "cool-b", "cool-b"]);
+  });
+
   it("skips a model whose daily quota is used up instead of retrying it every call", async () => {
     process.env.GEMINI_MODELS = "quota-a,quota-b";
     const calls: string[] = [];
