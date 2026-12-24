@@ -146,6 +146,8 @@ describe("Genie guards", () => {
     // The yes is handled in code: no order yet, Genie asks about the amount once more.
     expect(t2.some((e) => e.type === "order")).toBe(false);
     expect(textOf(t2)).toMatch(/The total is ₹\d+, which is above ₹2000\. Are you sure/);
+    // the held place_order shows in the trace (the eval grader and the chat panel read it)
+    expect(t2.find((e) => e.type === "blocked")?.reason).toMatch(/once more/);
     await new Promise((r) => setTimeout(r, 5));
     script.push({ parts: [fc("place_order", { confirmation_id: id, acknowledge_warnings: true })] }, { parts: [{ text: "Placed." }] });
     const t3 = await turn(user, token, [...h, { role: "assistant", text: textOf(t2) }, { role: "user", text: "yes" }]);

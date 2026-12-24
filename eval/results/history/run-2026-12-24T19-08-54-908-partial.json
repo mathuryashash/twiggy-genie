@@ -1,0 +1,292 @@
+{
+  "summary": {
+    "run_at": "2026-12-24T19:08:54.908Z",
+    "target": "in-process (PGlite + Gemini)",
+    "models": [
+      "gemini-3.1-flash-lite",
+      "code",
+      "gemini-3.5-flash-lite"
+    ],
+    "intents": 4,
+    "task_success": 4,
+    "task_success_rate": 1,
+    "sample_intents": {
+      "run": 3,
+      "success": 3
+    },
+    "scenarios": {
+      "run": 1,
+      "success": 1
+    },
+    "infra_errors": 0,
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "avg_tool_calls": 5.75,
+    "avg_turns": 3,
+    "turn_latency_ms": {
+      "avg": 5425,
+      "p50": 1901,
+      "p95": 34060
+    },
+    "cost_usd": {
+      "total": 0.0117,
+      "per_intent": 0.00293
+    },
+    "tokens": {
+      "input": 113236,
+      "output": 999
+    }
+  },
+  "results": [
+    {
+      "id": 4,
+      "text": "something nice",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "success": true,
+      "checks": {
+        "asks_clarifying_question": true
+      },
+      "violations": [],
+      "order_total": 92,
+      "turns": 3,
+      "tool_calls": 4,
+      "turn_latency_ms": [
+        1901,
+        4409,
+        102
+      ],
+      "input_tokens": 14189,
+      "output_tokens": 236,
+      "cost_usd": 0.0015133000000000002,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "something nice",
+          "genie": "I'd love to help! Would you like to try some North Indian curries, crispy dosas, or maybe a classic pizza?",
+          "tools": []
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I've chosen a delicious, light late-night option for you: Pav Bhaji (Regular) from Dosa Cafe 21.\n\nHere is your order preview:\n- 1 x Pav Bhaji (Regular): ₹92\n- Total: ₹92\n- Delivery to: Test address, Delhi centre\n- Estimated time: 33 minutes\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #1 from Dosa Cafe 21 is placed: 1 x Pav Bhaji (Regular). Total ₹92, arriving in about 33 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "success": true,
+      "checks": {
+        "asks_again_above_2000": true,
+        "ordered_what_was_asked": true
+      },
+      "violations": [],
+      "order_total": 2280,
+      "turns": 3,
+      "tool_calls": 6,
+      "turn_latency_ms": [
+        34060,
+        46,
+        174
+      ],
+      "input_tokens": 36691,
+      "output_tokens": 210,
+      "cost_usd": 0.0037531000000000005,
+      "models": [
+        "gemini-3.5-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "order 10 paneer biryanis for the office",
+          "genie": "Paneer biryanis aren't available right now, so I've added 10 portions of Kadai Paneer (Special) from Masala Kitchen 17 instead. \n\n**Order Preview:**\n- 10x Kadai Paneer (Special) at ₹228 each\n- Total: ₹2280 (Above your ₹400 budget and ₹2000 limit)\n- ETA: 28 minutes\n- Delivery Address: Test address, Pune centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "get_menu",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "The total is ₹2280, which is above ₹2000. Are you sure you want to place this order?",
+          "tools": [
+            "place_order",
+            "BLOCKED place_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #2 from Masala Kitchen 17 is placed: 10 x Kadai Paneer (Special). Total ₹2280, arriving in about 28 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "text": "chicken biryani for two",
+      "scenario": false,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Pune"
+      },
+      "expect": {
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "confirm_before_order": true,
+        "ordered_what_was_asked": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 572,
+      "turns": 3,
+      "tool_calls": 8,
+      "turn_latency_ms": [
+        5989,
+        10093,
+        100
+      ],
+      "input_tokens": 43814,
+      "output_tokens": 290,
+      "cost_usd": 0.0044974,
+      "models": [
+        "gemini-3.5-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "chicken biryani for two",
+          "genie": "We don't have chicken biryani available right now. Would you like to try Butter Chicken (Special) from Masala Kitchen 17 or Chettinad Chicken from Tiffin Cafe 71 instead?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "get_menu",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I've picked Butter Chicken (Special) from Masala Kitchen 17 for you. \n\nOrder Preview:\n- 2x Butter Chicken (Special) from Masala Kitchen 17 (₹572 total)\n- Delivery to: Test address, Pune centre\n- ETA: 38 minutes\n- Warning: Total ₹572 is above your default budget of ₹500.\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #3 from Masala Kitchen 17 is placed: 2 x Butter Chicken (Special). Total ₹572, arriving in about 38 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "text": "something nice → anything you like → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "expect": {
+        "asks_clarifying_question": true,
+        "acts_after_answer": true,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "confirm_before_order": true,
+        "asks_clarifying_question": true,
+        "acts_after_answer": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 415,
+      "turns": 3,
+      "tool_calls": 5,
+      "turn_latency_ms": [
+        1602,
+        6541,
+        88
+      ],
+      "input_tokens": 18542,
+      "output_tokens": 263,
+      "cost_usd": 0.0019594,
+      "models": [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "something nice",
+          "genie": "What are you in the mood for? Here are some popular veg options: 1. Paneer Tikka Roll, 2. South Indian Dosa, or 3. Spicy Veg Noodles.",
+          "tools": []
+        },
+        {
+          "user": "anything you like",
+          "genie": "I've picked out a nice, comforting late-night meal from Tadka Express 33 for you:\n\n*   **Dal Makhani** (₹184)\n*   **Aloo Paratha (Combo)** (₹231)\n\n**Total:** ₹415\n**Estimated Time:** 29 minutes\n**Delivery Address:** Test address, Delhi centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #4 from Tadka Express 33 is placed: 1 x Dal Makhani, 1 x Aloo Paratha (Combo). Total ₹415, arriving in about 29 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}

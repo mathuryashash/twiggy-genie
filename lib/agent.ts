@@ -241,6 +241,11 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       if (pending.total > HIGH_VALUE_LIMIT && !pending.ack_asked_at) {
         await db.query("UPDATE order_previews SET ack_asked_at = now() WHERE confirmation_id = $1 AND ack_asked_at IS NULL", [pending.confirmation_id]);
         yield { type: "decision", action: "act", reason: `Yes to a ₹${pending.total} preview: above ₹${HIGH_VALUE_LIMIT}, so Genie asks once more.` };
+        // Show the held place_order in the trace, the same way the guard shows it when the model calls it, so the
+        // chat panel and the eval grader both see that the order was held for a second yes (eval #5 missed it).
+        const id = "code_place_order";
+        yield { type: "tool_call", id, name: "place_order", args: { confirmation_id: pending.confirmation_id } };
+        yield { type: "blocked", id, name: "place_order", reason: `₹${pending.total} is above ₹${HIGH_VALUE_LIMIT}: held until the user says yes once more.` };
         said = `The total is ₹${pending.total}, which is above ₹${HIGH_VALUE_LIMIT}. Are you sure you want to place this order?`;
         yield { type: "text", text: said };
         stop = "second_confirmation";
