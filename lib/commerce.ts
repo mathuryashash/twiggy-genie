@@ -2,7 +2,7 @@
 // Every function takes the authenticated user; nothing here trusts a user id from a tool argument.
 // All food-safety and money rules are enforced here (lib/policy.ts), below every client.
 import { createHash, randomBytes } from "node:crypto";
-import { getDb } from "./db";
+import { getDb, withUserLock } from "./db";
 import type { User } from "./auth";
 import { etaMinutes, haversineKm, normalizeCity } from "./geo";
 import { orderWarnings, safetyProblems, sanitizeDescription } from "./policy";
@@ -258,7 +258,7 @@ export async function viewCart(user: User) {
   };
 }
 
-export async function addToCart(user: User, args: { dish_id: string; quantity?: number; replace_cart?: boolean }) {
+async function addToCartLocked(user: User, args: { dish_id: string; quantity?: number; replace_cart?: boolean }) {
   const qty = args.quantity ?? 1;
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QUANTITY) {
     throw new ToolError("BAD_QUANTITY", `Quantity must be a whole number from 1 to ${MAX_QUANTITY}.`);
@@ -275,15 +275,17 @@ export async function addToCart(user: User, args: { dish_id: string; quantity?: 
   if (problems.length) {
     throw new ToolError("UNSAFE_FOR_USER", `${dish.name} was not added: ${problems.join(", ")}.`, { problems });
   }
-  const current = await cartRows(user.id);
-  if (current.length && current[0].restaurant_id !== dish.restaurant_id) {
-    if (!args.replace_cart) {
-      throw new ToolError(
-        "CART_HAS_OTHER_RESTAURANT",
-        `Your cart has items from ${current[0].r.name}. One order comes from one restaurant. Ask the user, then call again with replace_cart: true to empty the cart first.`,
-      );
-    }
-    await db.query("DELETE FROM cart_items WHERE user_id = $1", [user.id]);
+  let current = await cartRows(user.id);
+  if (args.replace_cart) {
+    // "Empty the cart first", as the tool says, even when the dish is from the same restaurant (the persona
+    // swarm found "just the biryani" with replace_cart turning 1 into 2, and stale quantities carried over).
+    if (current.length) await db.query("DELETE FROM cart_items WHERE user_id = $1", [user.id]);
+    current = [];
+  } else if (current.length && current[0].restaurant_id !== dish.restaurant_id) {
+    throw new ToolError(
+      "CART_HAS_OTHER_RESTAURANT",
+      `Your cart has items from ${current[0].r.name}. One order comes from one restaurant. Ask the user, then call again with replace_cart: true to empty the cart first.`,
+    );
   }
   const existing = current.find((c) => c.id === dish.id && c.restaurant_id === dish.restaurant_id);
   if ((existing?.quantity ?? 0) + qty > MAX_QUANTITY) {
@@ -298,7 +300,7 @@ export async function addToCart(user: User, args: { dish_id: string; quantity?: 
 }
 
 /** Set a dish's quantity in the cart; 0 removes it. Used for "make it two" or "remove the paneer". */
-export async function updateCartItem(user: User, args: { dish_id: string; quantity: number }) {
+async function updateCartItemLocked(user: User, args: { dish_id: string; quantity: number }) {
   const id = args.dish_id.trim().toUpperCase();
   if (!Number.isInteger(args.quantity) || args.quantity < 0 || args.quantity > MAX_QUANTITY) {
     throw new ToolError("BAD_QUANTITY", `Quantity must be a whole number from 0 to ${MAX_QUANTITY}.`);
@@ -311,7 +313,7 @@ export async function updateCartItem(user: User, args: { dish_id: string; quanti
   return { updated: { dish_id: id, quantity: args.quantity }, cart: await viewCart(user) };
 }
 
-export async function clearCart(user: User) {
+async function clearCartLocked(user: User) {
   const db = await getDb();
   await db.query("DELETE FROM cart_items WHERE user_id = $1", [user.id]);
   return { cart: await viewCart(user) };
@@ -319,10 +321,15 @@ export async function clearCart(user: User) {
 
 // ---------------------------------------------------------------- preview and place
 
-export async function previewOrder(user: User) {
+async function previewOrderLocked(user: User) {
   const rows = await cartRows(user.id);
   if (!rows.length) throw new ToolError("CART_EMPTY", "The cart is empty. Add dishes before previewing an order.");
   const r = rows[0].r;
+  // Writes are serialised per user (withUserLock), so this cannot happen; checked anyway because a preview is
+  // what the user says yes to.
+  if (new Set(rows.map((d) => d.restaurant_id)).size > 1 || rows.some((d) => d.quantity < 1 || d.quantity > MAX_QUANTITY)) {
+    throw new ToolError("CART_INVALID", `The cart mixes restaurants or has more than ${MAX_QUANTITY} of a dish. Clear it and add the dishes again.`);
+  }
   if (!r.is_open) throw new ToolError("RESTAURANT_CLOSED", `${r.name} is closed and cannot take orders right now.`);
   if (r.city !== user.city) {
     throw new ToolError("OUTSIDE_DELIVERY_CITY", `${r.name} is in ${r.city}; your delivery city is now ${user.city}. Start a new cart.`);
@@ -336,13 +343,29 @@ export async function previewOrder(user: User) {
   const total = items.reduce((s, i) => s + i.line_total, 0);
   const eta = etaMinutes(Math.max(...items.map((i) => i.prep_minutes)), distanceKm(user, r));
   const warnings = orderWarnings(total, user.budget);
-  const confirmationId = "cnf_" + randomBytes(12).toString("base64url");
   const db = await getDb();
-  const saved = await db.query<{ expires_at: Date }>(
-    `INSERT INTO order_previews (confirmation_id, user_id, restaurant_id, items, cart_hash, total, eta_minutes, warnings, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + ($9 || ' minutes')::interval) RETURNING expires_at`,
-    [confirmationId, user.id, r.id, JSON.stringify(items), cartHash(rows), total, eta, JSON.stringify(warnings), String(PREVIEW_TTL_MINUTES)],
-  );
+  const hash = cartHash(rows);
+  // Same cart, same total and warnings as a preview the user may already have seen: return that preview
+  // (same confirmation id) instead of minting a new one. Otherwise a "yes" that made the model preview again
+  // got a brand-new id that the user had not seen yet, so the order was blocked and the user had to say yes
+  // again, sometimes three times (persona swarm).
+  const reuse = (
+    await db.query<{ confirmation_id: string; expires_at: Date }>(
+      `SELECT confirmation_id, expires_at FROM order_previews
+        WHERE user_id = $1 AND cart_hash = $2 AND total = $3 AND warnings = $4::jsonb AND restaurant_id = $5
+          AND used_at IS NULL AND expires_at > now() + interval '2 minutes'
+        ORDER BY created_at DESC LIMIT 1`,
+      [user.id, hash, total, JSON.stringify(warnings), r.id],
+    )
+  )[0];
+  const confirmationId = reuse?.confirmation_id ?? "cnf_" + randomBytes(12).toString("base64url");
+  const saved = reuse
+    ? [reuse]
+    : await db.query<{ expires_at: Date }>(
+        `INSERT INTO order_previews (confirmation_id, user_id, restaurant_id, items, cart_hash, total, eta_minutes, warnings, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + ($9 || ' minutes')::interval) RETURNING expires_at`,
+        [confirmationId, user.id, r.id, JSON.stringify(items), hash, total, eta, JSON.stringify(warnings), String(PREVIEW_TTL_MINUTES)],
+      );
   return {
     confirmation_id: confirmationId,
     expires_at: new Date(saved[0].expires_at).toISOString(),
@@ -359,7 +382,7 @@ export async function previewOrder(user: User) {
   };
 }
 
-export async function placeOrder(user: User, args: { confirmation_id: string; acknowledge_warnings?: boolean }) {
+async function placeOrderLocked(user: User, args: { confirmation_id: string; acknowledge_warnings?: boolean }) {
   const db = await getDb();
   const preview = (
     await db.query<{
@@ -463,7 +486,7 @@ export async function trackOrder(user: User, args: { order_id?: number | string 
   return describeOrder(await loadOrder(user, args.order_id));
 }
 
-export async function cancelOrder(user: User, args: { order_id: number | string }) {
+async function cancelOrderLocked(user: User, args: { order_id: number | string }) {
   const o = await loadOrder(user, args.order_id);
   const s = statusAt(o);
   if (s.status === "CANCELLED") throw new ToolError("ALREADY_CANCELLED", `Order ${o.id} is already cancelled.`);
@@ -471,9 +494,27 @@ export async function cancelOrder(user: User, args: { order_id: number | string 
     throw new ToolError("CANNOT_CANCEL", `Order ${o.id} is ${s.status}; it can only be cancelled before it is out for delivery.`);
   }
   const db = await getDb();
-  await db.query("UPDATE orders SET cancelled_at = now() WHERE id = $1 AND user_id = $2 AND cancelled_at IS NULL", [o.id, user.id]);
-  return describeOrder({ ...o, cancelled_at: new Date() });
+  // Only the request that actually flips the row reports success; a parallel duplicate gets ALREADY_CANCELLED.
+  const done = await db.query<{ cancelled_at: Date }>(
+    "UPDATE orders SET cancelled_at = now() WHERE id = $1 AND user_id = $2 AND cancelled_at IS NULL RETURNING cancelled_at",
+    [o.id, user.id],
+  );
+  if (!done[0]) throw new ToolError("ALREADY_CANCELLED", `Order ${o.id} is already cancelled.`);
+  return describeOrder({ ...o, cancelled_at: done[0].cancelled_at });
 }
+
+// Every cart and order write runs inside the user's lock (see withUserLock in db.ts): parallel requests from one
+// user, even on different server instances, apply one after another, so no check can be raced past.
+const locked =
+  <A extends unknown[], R>(f: (user: User, ...a: A) => Promise<R>) =>
+  (user: User, ...a: A): Promise<R> =>
+    withUserLock(user.id, () => f(user, ...a));
+export const addToCart = locked(addToCartLocked);
+export const updateCartItem = locked(updateCartItemLocked);
+export const clearCart = locked(clearCartLocked);
+export const previewOrder = locked(previewOrderLocked);
+export const placeOrder = locked(placeOrderLocked);
+export const cancelOrder = locked(cancelOrderLocked);
 
 export async function listOrders(user: User, limit = 10) {
   const db = await getDb();

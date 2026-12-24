@@ -107,3 +107,10 @@ CREATE INDEX IF NOT EXISTS login_failures_idx ON login_failures (email, at);
 
 -- Columns added after the first deploy (no-ops on a fresh database).
 ALTER TABLE order_previews ADD COLUMN IF NOT EXISTS ack_asked_at TIMESTAMPTZ;
+
+-- Which schema.sql the database was set up with. A cold start whose schema matches skips all DDL
+-- (CREATE/ALTER take table locks even when they change nothing; under live traffic that blocks requests).
+CREATE TABLE IF NOT EXISTS app_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

@@ -3,7 +3,7 @@
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { getDb } from "./db";
+import { getDb, isTransientDbError } from "./db";
 import { USER_COLUMNS, userForToken, type User } from "./auth";
 import * as commerce from "./commerce";
 import { ToolError } from "./commerce";
@@ -151,7 +151,13 @@ export async function runTool(name: keyof typeof TOOLS, user: User, args: unknow
     const result = await TOOLS[name].run(user, args ?? {});
     return { content: [{ type: "text" as const, text: JSON.stringify(result) }], structuredContent: result as Record<string, unknown> };
   } catch (e) {
-    if (!(e instanceof ToolError)) throw e;
+    if (isTransientDbError(e)) return unavailable();
+    if (!(e instanceof ToolError)) {
+      // Never hand raw internal errors (SQL text, stack details) to a client; log them here instead.
+      console.error(`[mcp] ${name} failed:`, e);
+      const error = { code: "INTERNAL_ERROR", message: "Something went wrong on our side. Try the same call again." };
+      return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ error }) }] };
+    }
     const error = { code: e.code, message: e.message, ...(e.details ?? {}) };
     return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ error }) }] };
   }
@@ -165,7 +171,14 @@ const handler = createMcpHandler(
         { title: name, description: t.description, inputSchema: t.input, outputSchema: t.output, annotations: t.annotations },
         (async (args: unknown, ctx: any) => {
           const userId = Number(ctx?.http?.authInfo?.extra?.userId);
-          return runTool(name as keyof typeof TOOLS, await loadUser(userId), args);
+          let user: User;
+          try {
+            user = await loadUser(userId);
+          } catch (e) {
+            if (isTransientDbError(e)) return unavailable();
+            throw e;
+          }
+          return runTool(name as keyof typeof TOOLS, user, args);
         }) as any,
       );
     }
@@ -173,12 +186,41 @@ const handler = createMcpHandler(
   { serverInfo: { name: "twiggy", version: "1.0.0" }, instructions: SERVER_INSTRUCTIONS } as any,
 );
 
+/** A tool result for "the database is briefly unreachable": retryable, and not the caller's fault. */
+function unavailable() {
+  const error = { code: "TEMPORARILY_UNAVAILABLE", message: "The service is briefly unavailable (database reconnecting). Try the same call again in a few seconds.", retry_after_seconds: 3 };
+  return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ error }) }] };
+}
+
+// Requests whose token could not be checked because the database was down (see mcpHandler).
+const authUnavailable = new WeakSet<Request>();
+
 /** Bearer token check: website session tokens and MCP tokens both resolve to one user. */
-async function verifyToken(_req: Request, bearer?: string): Promise<AuthInfo | undefined> {
-  const user = await userForToken(bearer);
+async function verifyToken(req: Request, bearer?: string): Promise<AuthInfo | undefined> {
+  let user: User | null;
+  try {
+    user = await userForToken(bearer);
+  } catch (e) {
+    if (!isTransientDbError(e)) throw e;
+    authUnavailable.add(req);
+    return undefined;
+  }
   if (!user) return undefined;
   return { token: bearer!, clientId: `user-${user.id}`, scopes: [], extra: { userId: user.id } };
 }
 
-/** The /mcp endpoint: a Web-standard (Request) => Response handler. 401 without a valid token. */
-export const mcpHandler = withMcpAuth(handler, verifyToken, { required: true });
+const authed = withMcpAuth(handler, verifyToken, { required: true });
+
+/** The /mcp endpoint: a Web-standard (Request) => Response handler. 401 without a valid token.
+ *  If the token could not be checked because the database was unreachable, answer 503 + Retry-After instead:
+ *  a 401 would tell MCP clients their (valid) token is bad and make them drop it or re-authenticate. */
+export async function mcpHandler(req: Request): Promise<Response> {
+  const res = await authed(req);
+  if (res.status === 401 && authUnavailable.has(req)) {
+    return new Response(JSON.stringify({ error: "temporarily_unavailable", error_description: "Database reconnecting; retry shortly." }), {
+      status: 503,
+      headers: { "content-type": "application/json", "retry-after": "3" },
+    });
+  }
+  return res;
+}
