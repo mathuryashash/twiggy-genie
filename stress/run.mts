@@ -302,14 +302,15 @@ async function sseViewer(vu: VU, until: number) {
   }
 }
 
-/** Run `count` users of one kind until `until`, starting them evenly over `rampMs`. */
-async function users(kind: "flow" | "chat", count: number, until: number, idBase: number, rampMs = 0) {
+/** Run `count` users of one kind until `until` (a time, or a check that says stop), starting them evenly over `rampMs`. */
+async function users(kind: "flow" | "chat", count: number, until: number | (() => boolean), idBase: number, rampMs = 0) {
+  const over = typeof until === "number" ? () => Date.now() >= until : until;
   const tasks: Promise<void>[] = [];
   for (let i = 0; i < count; i++) {
     tasks.push((async () => {
       await sleep((rampMs * i) / Math.max(1, count));
       const vu = await newVU(idBase + i);
-      while (Date.now() < until) {
+      while (!over()) {
         try {
           kind === "flow" ? await flowOnce(vu) : await chatConversation(vu);
         } catch (e) {
@@ -412,17 +413,21 @@ async function chatLoad() {
   await Promise.all([users("chat", 30, end, 6000, 3000), users("flow", 30, end, 6500, 3000)]);
 }
 
+/** Failure steps that were started; one that saw no requests tested nothing (see `untested`). */
+const failureSteps: string[] = [];
 async function failures() {
-  const total = [20, 20, 20, 15, 15, 10, 20, 20, 25, 15, 20].reduce((a, b) => a + secs(b), 0);
-  const end = Date.now() + total;
+  // The load runs until the last step is over, not for a fixed time: on a slow machine the steps overrun, and a
+  // fixed end left the last ones (instance killed, instance cold start) without any traffic.
+  let stepsDone = false;
+  const over = () => stepsDone;
   const bg = Promise.all([
-    users("flow", 50, end, 7000, 3000),
-    users("chat", 15, end, 7500, 3000),
+    users("flow", 50, over, 7000, 3000),
+    users("chat", 15, over, 7500, 3000),
     (async () => {
       const vus = await Promise.all(Array.from({ length: 60 }, (_, i) => newVU(8000 + i)));
       // each viewer places an order first, so its stream has status changes to push (SIM_SPEED=30: ~1 per 20 s)
       await Promise.all(vus.map(async (vu) => { for (let k = 0; k < 3 && !placed.some((p) => p.vu === vu.id); k++) await flowOnce(vu); }));
-      await Promise.all(vus.map((vu) => (async () => { while (Date.now() < end) await sseViewer(vu, Math.min(end, Date.now() + 30_000)); })()));
+      await Promise.all(vus.map((vu) => (async () => { while (!over()) await sseViewer(vu, Date.now() + secs(30)); })()));
     })(),
   ]);
   const mock = (model: string, mode: string) => control(MOCK_PORT, { model, mode });
@@ -442,9 +447,11 @@ async function failures() {
   ];
   for (const [name, dur, act] of steps) {
     win = name;
+    failureSteps.push(name);
     await act();
     await sleep(secs(dur));
   }
+  stepsDone = true;
   win = "fail_drain";
   await bg;
 }
@@ -574,12 +581,15 @@ async function main() {
   const [counts] = await q(`SELECT (SELECT count(*) FROM orders)::int AS orders, (SELECT count(*) FROM order_previews)::int AS previews,
                                    (SELECT count(*) FROM users WHERE is_eval)::int AS eval_users`);
   const mockStats = await fetch(`http://127.0.0.1:${MOCK_PORT}/control`).then((r) => r.json()).catch(() => null);
+  const windows = summarize();
+  const untested = failureSteps.filter((s) => !windows.some((w) => w.window === s && w.requests > 0));
   const report = {
     run_at: new Date().toISOString(),
     quick: QUICK,
     setup: { instances: INSTANCES, db_pool_per_instance: 3, postgres: "local 18, fresh cluster, via TCP proxy", model: "mock (OpenAI-compatible), ~120 ms per call", sim_speed: 30 },
     totals: { requests: metrics.filter((m) => m.op !== "failover").length, ...counts, model_calls: mockStats?.stats?.calls },
-    windows: summarize(),
+    windows,
+    untested,
     ops_at_peak: opsSummary((m) => m.window === "ramp_250_users"),
     ops_overall: opsSummary(() => true),
     phase_seconds: Object.fromEntries([...durations].map(([k, [a, b]]) => [k, Math.round((b - a) / 1000)])),
@@ -593,6 +603,10 @@ async function main() {
   writeFileSync(path.join(ROOT, "stress", "results", `run-${stamp}${QUICK ? "-quick" : ""}.json`), JSON.stringify(report, null, 2));
   writeFileSync(path.join(ROOT, "stress", "results", `run-${stamp}${QUICK ? "-quick" : ""}.md`), markdown(report));
   console.log(markdown(report));
+  if (untested.length) {
+    console.error(`INCOMPLETE: no requests during ${untested.join(", ")}`);
+    process.exitCode = 1;
+  }
   await direct?.end().catch(() => {});
 }
 
@@ -602,6 +616,7 @@ function markdown(r: any): string {
     "",
     `Sandbox: ${r.setup.instances} app instances (\`next start\`, DB pool ${r.setup.db_pool_per_instance} each) -> TCP proxy -> local Postgres 18. Genie's model: local mock (no quota). Requests: ${r.totals.requests}; orders placed: ${r.totals.orders}; test users: ${r.totals.eval_users}; model calls: ${r.totals.model_calls}; max DB connections: ${r.findings.maxDbConnections}.`,
     "",
+    ...(r.untested.length ? [`**Incomplete run:** no requests during ${r.untested.join(", ")}, so those failures were not tested.`, ""] : []),
     "| Window | Requests | Infra failures | p50 / p95 / p99 (ms) | Chat turns ok | Chat p95 (ms) | Failovers | Notable codes |",
     "|---|---|---|---|---|---|---|---|",
     ...r.windows.map((w: any) =>
