@@ -77,6 +77,12 @@ export function swapOutWord(message: string): string | null {
   return w;
 }
 
+/** Did the user write any Hindi or Hinglish? Dish names ("aloo paratha") don't count. */
+export function usesHindi(userMessages: string[]): boolean {
+  return userMessages.some((m) => /[\u0900-\u097F]/.test(m) ||
+    /\b(hai|hain|hu|hoon|nahi|nahin|kya|kuch|koi|haan|chahiye|chahie|mujhe|mera|mere|humko|hume|karo|kardo|krdo|dena|dedo|bhai|yaar|andar|bina|wala|wali|aur|theek|thik|accha|acha|achha|khana|khane|bhook|mangwa\w*|batao|dikhao|jaldi|sasta|kitna|kitne)\b/i.test(m));
+}
+
 const dishWords = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/s$/, ""));
 
 /** Does this dish carry the phrase the user named? "chicken biryani" matches "Hyderabadi Chicken Biryani (Large)". */

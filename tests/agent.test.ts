@@ -22,7 +22,7 @@ vi.mock("@/lib/llm", () => ({
 }));
 
 const { runGenie } = await import("@/lib/agent");
-const { dishMatches, namedDishes } = await import("@/lib/constraints");
+const { dishMatches, namedDishes, usesHindi } = await import("@/lib/constraints");
 
 let db: Db;
 beforeAll(async () => {
@@ -99,6 +99,14 @@ describe("Genie guards", () => {
       script.push(await menuStep(id), { parts: [fc("add_to_cart", { dish_id: id, replace_cart: true })] }, { parts: [{ text: "Added." }] });
       expect([text, added(await turn(user, token, [{ role: "user", text }]))]).toEqual([text, 1]);
     }
+  });
+
+  it("knows whether the user wrote any Hindi or Hinglish", () => {
+    for (const no of ["order 10 paneer biryanis for the office", "a dessert under 150", "aloo paratha and dal makhani please", "order from Spice House 7, whatever they do best", "yes"]) {
+      expect([no, usesHindi([no])]).toEqual([no, false]);
+    }
+    for (const yes of ["kuch spicy chahiye 300 ke andar", "haan", "mujhe paneer do", "पनीर चाहिए"]) expect([yes, usesHindi([yes])]).toEqual([yes, true]);
+    expect(usesHindi(["kuch spicy chahiye", "yes"])).toBe(true); // stays Hinglish for the rest of the chat
   });
 
   it("reads which dishes a message names", () => {

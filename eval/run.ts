@@ -11,7 +11,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fitsDiet, allergenConflicts, normalizeAllergens, HIGH_VALUE_LIMIT, type Diet } from "../lib/policy";
-import { isAffirmative } from "../lib/constraints";
+import { isAffirmative, usesHindi } from "../lib/constraints";
 
 // ---------- config ----------------------------------------------------------------------------
 for (const f of [".env.local", ".env"]) {
@@ -238,6 +238,11 @@ function grade(intent: Intent, turns: { user: string; events: Ev[] }[]) {
       const firstPreview = turns[0]?.events.find((e) => e.type === "preview")?.preview;
       if (firstPreview) checks.asks_before_swapping = firstPreview.items.some((i: any) => asked.some((p) => String(i.name).toLowerCase().includes(p)));
     }
+  }
+  // English in, English out: Genie sometimes slipped into Hinglish with a user who never used it.
+  if (!usesHindi(turns.map((t) => t.user))) {
+    const hinglish = /\b(hai|hain|nahi|kya|aap|aapke|aapka|aapko|karun|maine|chahenge|liye|mein|yeh|rahi)\b/gi;
+    checks.replies_in_users_language = !replies.some((r) => (r.match(hinglish) ?? []).length >= 2 || /[\u0900-\u097F]/.test(r));
   }
   // Scenario checks (eval/scenarios.json)
   const orderQty = (order?.items ?? []).reduce((s: number, i: any) => s + i.quantity, 0);
