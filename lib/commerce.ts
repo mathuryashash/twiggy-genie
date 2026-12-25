@@ -121,13 +121,14 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
   const terms = (args.query ?? "")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((t) => (t.length > 1 || /\d/.test(t)) && !QUERY_STOPWORDS.has(t));
+    .filter((t) => (t.length > 1 || /\d/.test(t)) && !QUERY_STOPWORDS.has(t))
+    .map((t) => (t.length > 3 ? t.replace(/s$/, "") : t)); // "dosas" finds "Dosa"
   const matches = (haystack: string, t: string) =>
     /\d/.test(t) ? haystack.split(/[^a-z0-9]+/).includes(t) : haystack.includes(t);
 
   const collect = (useTerms: string[]) => {
     let hidden = 0;
-    const found = new Map<string, { r: RestaurantRow; dishes: { d: DishRow; score: number; eta: number }[]; nameScore: number }>();
+    const found = new Map<string, { r: RestaurantRow; dishes: { d: DishRow; score: number; dishScore: number; eta: number }[]; nameScore: number }>();
     for (const row of rows) {
       const r = row.r;
       const haystack = `${row.name} ${r.name} ${r.cuisine}`.toLowerCase();
@@ -142,7 +143,8 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
       // A number in the query that matches the restaurant's number ("Spice House 7" -> "... 7") counts double.
       const nameScore = useTerms.reduce((s, t) => s + (matches(r.name.toLowerCase(), t) ? (/\d/.test(t) ? 2 : 1) : 0), 0);
       const entry = found.get(r.id) ?? { r, dishes: [], nameScore };
-      entry.dishes.push({ d: row, score, eta });
+      const dishScore = useTerms.filter((t) => matches(row.name.toLowerCase(), t)).length;
+      entry.dishes.push({ d: row, score, dishScore, eta });
       found.set(r.id, entry);
     }
     return { found, hidden };
@@ -156,13 +158,16 @@ export async function searchRestaurants(user: User, args: SearchArgs) {
     note = `No dish, restaurant or cuisine name matched "${args.query}". Showing other dishes that fit the filters instead.`;
   }
 
+  // Rank by whichever name covers more of the query: the dish ("masala dosa") or the restaurant ("Dosa House 41").
+  // On a tie the dish wins, so places merely named "Dosa ..." never push out the ones that sell dosa.
   const limit = Math.min(Math.max(args.limit ?? 6, 1), 20);
+  const best = (e: { dishes: { dishScore: number }[]; nameScore: number }) => Math.max(e.dishes[0].dishScore, e.nameScore);
   const results = [...byRestaurant.values()]
     .map((e) => {
-      e.dishes.sort((a, b) => b.score - a.score || b.d.rating - a.d.rating || a.d.price - b.d.price);
+      e.dishes.sort((a, b) => b.dishScore - a.dishScore || b.score - a.score || b.d.rating - a.d.rating || a.d.price - b.d.price);
       return e;
     })
-    .sort((a, b) => b.nameScore - a.nameScore || b.dishes[0].score - a.dishes[0].score || b.r.rating - a.r.rating)
+    .sort((a, b) => best(b) - best(a) || b.dishes[0].dishScore - a.dishes[0].dishScore || b.nameScore - a.nameScore || b.dishes[0].score - a.dishes[0].score || b.r.rating - a.r.rating)
     .slice(0, limit)
     .map((e) => ({
       ...publicRestaurant(user, e.r),

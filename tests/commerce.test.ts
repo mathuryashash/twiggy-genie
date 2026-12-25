@@ -24,6 +24,37 @@ describe("seed", () => {
 });
 
 describe("search", () => {
+  it("finds a dish by name in every city where it is sold, ahead of restaurants that are only named like it", async () => {
+    // "masala dosa" in Pune used to return Dosa House and Masala Kitchen, and drop the two places that sell it
+    const words = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    const sold = await db.query<{ city: string; dish: string }>(
+      `SELECT DISTINCT r.city, trim(regexp_replace(d.name, '\\(.*\\)', '')) AS dish FROM dishes d JOIN restaurants r ON r.id = d.restaurant_id WHERE r.is_open ORDER BY 1, 2`,
+    );
+    const users = new Map<string, any>();
+    for (const { city } of sold) if (!users.has(city)) users.set(city, (await makeUser({ diet: "nonveg", allergens: [], city })).user);
+    const wrong: string[] = [];
+    for (const { city, dish } of sold) {
+      for (const query of [dish, `${dish}s`]) {
+        const res = await c.searchRestaurants(users.get(city), { query });
+        const top = res.results[0]?.matching_dishes[0]?.name ?? "nothing";
+        if (!words(dish).every((w) => words(top).includes(w))) wrong.push(`${city}: "${query}" -> ${top}`);
+      }
+    }
+    expect(sold.length).toBeGreaterThan(50);
+    expect({ searches: sold.length * 2, wrong: wrong.length, examples: wrong.slice(0, 5) }).toEqual({ searches: sold.length * 2, wrong: 0, examples: [] });
+  }, 120_000);
+
+  it("finds every open restaurant by its own name", async () => {
+    const rs = await db.query<{ name: string; city: string }>("SELECT name, city FROM restaurants WHERE is_open ORDER BY id");
+    const wrong: string[] = [];
+    for (const r of rs) {
+      const { user } = await makeUser({ diet: "nonveg", allergens: [], city: r.city });
+      const top = (await c.searchRestaurants(user, { query: r.name })).results[0]?.name;
+      if (top !== r.name) wrong.push(`${r.name} -> ${top}`);
+    }
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
   it("hides dishes that break diet or allergens and applies filters", async () => {
     const { user } = await makeUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const res = await c.searchRestaurants(user, { max_price: 300, min_spice: 3 });
