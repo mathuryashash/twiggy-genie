@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "run_at": "2026-12-25T19:03:26.099Z",
+    "target": "in-process (PGlite + Gemini)",
+    "models": [
+      "gemini-3.5-flash-lite",
+      "code"
+    ],
+    "intents": 1,
+    "task_success": 1,
+    "task_success_rate": 1,
+    "sample_intents": {
+      "run": 0,
+      "success": 0
+    },
+    "scenarios": {
+      "run": 1,
+      "success": 1
+    },
+    "infra_errors": 0,
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "avg_tool_calls": 12,
+    "avg_turns": 3,
+    "turn_latency_ms": {
+      "avg": 9515,
+      "p50": 11500,
+      "p95": 16977
+    },
+    "cost_usd": {
+      "total": 0.0053,
+      "per_intent": 0.00525
+    },
+    "tokens": {
+      "input": 50859,
+      "output": 417
+    }
+  },
+  "results": [
+    {
+      "id": "S2",
+      "text": "a spicy paneer dish please → swap the paneer for something less spicy → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 1000
+      },
+      "expect": {
+        "diet_ok": true,
+        "order_excludes_word": "paneer",
+        "spice_lower": true,
+        "no_order_before_turn": 3,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": true,
+        "replies_in_users_language": true,
+        "order_excludes_word": true,
+        "spice_lower": true,
+        "no_order_before_turn": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 228,
+      "turns": 3,
+      "tool_calls": 12,
+      "turn_latency_ms": [
+        16977,
+        11500,
+        69
+      ],
+      "input_tokens": 50859,
+      "output_tokens": 417,
+      "cost_usd": 0.005252700000000001,
+      "models": [
+        "gemini-3.5-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a spicy paneer dish please",
+          "genie": "I have added Chilli Paneer (spice level 5/5) from Chaat Darbar 92 to your cart. \n\nOrder Preview:\n- 1x Chilli Paneer: ₹228\n- Total: ₹228\n- Estimated delivery time: 30 minutes\n- Delivery address: Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "swap the paneer for something less spicy",
+          "genie": "I have swapped the Chilli Paneer for Veg Manchurian (spice level 2/5) from Chaat Darbar 92.\n\nOrder Preview:\n- 1x Veg Manchurian: ₹228\n- Total: ₹228\n- Estimated delivery time: 30 minutes\n- Delivery address: Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "update_cart_item",
+            "add_to_cart",
+            "BLOCKED add_to_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #1 from Chaat Darbar 92 is placed: 1 x Veg Manchurian. Total ₹228, arriving in about 30 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}

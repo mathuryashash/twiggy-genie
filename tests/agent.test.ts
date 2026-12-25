@@ -73,6 +73,18 @@ describe("Genie guards", () => {
     expect(events.filter((e) => e.type === "tool_result" && e.name === "add_to_cart" && e.ok)).toHaveLength(1);
   });
 
+  it("after 'swap the paneer', sends a search for paneer back with what to search instead", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Mumbai" });
+    script.push({ parts: [fc("search_restaurants", { query: "less spicy paneer", max_spice: 2 })] }, { parts: [fc("search_restaurants", { max_spice: 2 })] }, { parts: [{ text: "How about Veg Manchurian?" }] });
+    const events = await turn(user, token, [
+      { role: "user", text: "a spicy paneer dish" },
+      { role: "assistant", text: "Chilli Paneer, ₹228. Shall I place this order?" },
+      { role: "user", text: "swap the paneer for something less spicy" },
+    ]);
+    expect(events.filter((e) => e.type === "blocked").map((e) => e.reason)).toEqual([expect.stringMatching(/do not search for paneer.*max_spice/)]);
+    expect(events.filter((e) => e.type === "tool_result" && e.name === "search_restaurants" && e.ok)).toHaveLength(1);
+  });
+
   it("won't put a substitute in the cart for a dish the user named until they agree to one", async () => {
     const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 5000 });
     const pick = async (where: string) => (await db.query(

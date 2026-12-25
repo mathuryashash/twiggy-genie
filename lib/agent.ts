@@ -442,6 +442,10 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
 
   /** Code-level checks Genie makes before letting a tool call through. Returns a reason to block, or null. */
   async function guard(name: string, args: Record<string, any>): Promise<string | null> {
+    // "swap the paneer": searching "paneer" again only finds dishes the check below refuses, and used up the turn.
+    if (name === "search_restaurants" && swapOut && String(args.query ?? "").toLowerCase().includes(swapOut)) {
+      return `The user asked to swap out the ${swapOut}, so do not search for ${swapOut}. Search again without it: leave query empty and use filters (e.g. max_spice 2 for "less spicy"), then pick a dish that is not ${swapOut}.`;
+    }
     if (name === "search_restaurants" && ++searches > MAX_SEARCHES) {
       return `You have already searched ${MAX_SEARCHES} times in this turn. Choose from the results you have, or tell the user what you could not find and offer the closest options.`;
     }
@@ -491,7 +495,7 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
     if (swapOut && (name === "add_to_cart" || (name === "update_cart_item" && Number(args.quantity) > 0))) {
       const dish = (await db.query<any>("SELECT name FROM dishes WHERE id = $1", [String(args.dish_id ?? "").toUpperCase()]))[0];
       if (dish && String(dish.name).toLowerCase().includes(swapOut)) {
-        return `The user asked to swap out the ${swapOut}. Remove it and pick a dish that is not ${swapOut}, or ask whether they want another ${swapOut} dish.`;
+        return `The user asked to swap out the ${swapOut}, and ${dish.name} is ${swapOut} too. Do not try other ${swapOut} dishes. Pick a dish without ${swapOut} from your results, or search with an empty query and filters (e.g. max_spice 2 for "less spicy").`;
       }
     }
     // The user named a dish ("10 paneer biryanis"): no substitute goes into the cart before they have agreed to one.
