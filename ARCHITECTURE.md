@@ -98,6 +98,7 @@ In Genie, the yes itself is also handled in code. When the latest message is a c
 - Constraints the user states in chat ("no peanuts", "under 300", "I'm vegetarian", and Hinglish like "300 ke andar", "moongfali se allergy hai") are parsed in code (`lib/constraints.ts`) and can only make the profile stricter: `add_to_cart` of a dish that breaks them is blocked, and `preview_order` is blocked when the cart is above the stated budget.
 - Limits: 8 model steps, 12 tool calls and 4 searches per turn (the 5th search is blocked with "choose from what you have"), and no new model step after 40 s, so a turn ends cleanly inside the 60 s server limit.
 - "Swap the X for something …": adding another dish containing X is blocked for that turn.
+- The user named a dish ("10 paneer biryanis"): adding a different one is blocked until Genie has asked, so a substitute is never a surprise.
 
 ## How Genie decides to ask or act
 

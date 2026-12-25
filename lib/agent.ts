@@ -17,7 +17,7 @@ import type { User } from "./auth";
 import { mcpHandler } from "./mcp";
 import { usualOrder } from "./commerce";
 import { HIGH_VALUE_LIMIT, safetyProblems } from "./policy";
-import { extractConstraints, isAffirmative, stricterDiet, swapOutWord, type ChatConstraints } from "./constraints";
+import { dishMatches, extractConstraints, isAffirmative, namedDishes, stricterDiet, swapOutWord, type ChatConstraints } from "./constraints";
 import { costUsd, generate, type Content, type Part, type ToolDecl } from "./llm";
 
 export const MAX_STEPS = 8; // model calls in the tool loop (the ask-or-act call is extra)
@@ -213,6 +213,7 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
   // Dish ids Genie may use this turn: ones a tool returned, ones in the pending preview, ones the user typed.
   // The cart is checked in the guard. (The swarm saw invented ids such as D0001 sent to add_to_cart.)
   const seenDishIds = new Set<string>([...dishIds(JSON.stringify(pending?.items ?? [])), ...dishIds(latest)]);
+  let askedFor: string[] | null = null; // see dishesAskedFor()
   let placedThisTurn = false;
   let placeAttempted = false;
   // What a yes is answering: Genie's previous message plus the pending preview's facts, so "yes, the 2 biryanis,
@@ -424,6 +425,16 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
     };
   }
 
+  /** Dishes named in the latest message, minus any that Genie has already asked about (the user is answering that). */
+  async function dishesAskedFor(): Promise<string[]> {
+    if (!askedFor) {
+      const names = (await db.query<{ name: string }>("SELECT DISTINCT name FROM dishes")).map((d) => d.name);
+      const before = askedLastTurn(history) ? userMessages.slice(0, -1).flatMap((m) => namedDishes(m, names)) : [];
+      askedFor = namedDishes(latest, names).filter((d) => !before.includes(d) && !(swapOut && d.split(" ").includes(swapOut)));
+    }
+    return askedFor;
+  }
+
   /** Code-level checks Genie makes before letting a tool call through. Returns a reason to block, or null. */
   async function guard(name: string, args: Record<string, any>): Promise<string | null> {
     if (name === "search_restaurants" && ++searches > MAX_SEARCHES) {
@@ -476,6 +487,19 @@ export async function* runGenie(opts: { user: User; token: string; history: Chat
       const dish = (await db.query<any>("SELECT name FROM dishes WHERE id = $1", [String(args.dish_id ?? "").toUpperCase()]))[0];
       if (dish && String(dish.name).toLowerCase().includes(swapOut)) {
         return `The user asked to swap out the ${swapOut}. Remove it and pick a dish that is not ${swapOut}, or ask whether they want another ${swapOut} dish.`;
+      }
+    }
+    // The user named a dish ("10 paneer biryanis"): no substitute goes into the cart before they have agreed to one.
+    // The prompt says so too, but the model sometimes swapped first and explained afterwards (eval #5, #29).
+    if (name === "add_to_cart") {
+      const wanted = await dishesAskedFor();
+      const dish = wanted.length ? (await db.query<{ name: string }>("SELECT name FROM dishes WHERE id = $1", [String(args.dish_id ?? "").toUpperCase()]))[0] : undefined;
+      if (dish && !wanted.some((w) => dishMatches(dish.name, w))) {
+        const cart = await db.query<{ name: string }>("SELECT d.name FROM cart_items c JOIN dishes d ON d.id = c.dish_id WHERE c.user_id = $1", [user.id]);
+        const missing = wanted.filter((w) => !cart.some((c) => dishMatches(c.name, w)));
+        if (missing.length) {
+          return `The user asked for ${missing.join(" and ")}; ${dish.name} is a different dish. If ${missing.join(" and ")} is available, add that first. If it is not, do not add a substitute: tell the user it is not available, name 2-3 close dishes from your results, and ask which one they want.`;
+        }
       }
     }
     if ((name === "add_to_cart" || name === "update_cart_item") && (chat.allergens.length || chat.diet)) {

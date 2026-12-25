@@ -234,6 +234,9 @@ function grade(intent: Intent, turns: { user: string; events: Ev[] }[]) {
       const got = (order.items ?? []).map((i: any) => String(i.name).toLowerCase()).join(" | ");
       const flagged = replies.some((r) => /not available|isn'?t available|unavailable|couldn'?t find|could not find|don'?t have|no .{0,30} available|instead/i.test(r));
       checks.ordered_what_was_asked = asked.some((p) => got.includes(p)) || flagged;
+      // Saying "I swapped it" is not enough: the first reply may not already preview a different dish.
+      const firstPreview = turns[0]?.events.find((e) => e.type === "preview")?.preview;
+      if (firstPreview) checks.asks_before_swapping = firstPreview.items.some((i: any) => asked.some((p) => String(i.name).toLowerCase().includes(p)));
     }
   }
   // Scenario checks (eval/scenarios.json)

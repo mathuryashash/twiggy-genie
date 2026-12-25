@@ -77,6 +77,37 @@ export function swapOutWord(message: string): string | null {
   return w;
 }
 
+const dishWords = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/s$/, ""));
+
+/** Does this dish carry the phrase the user named? "chicken biryani" matches "Hyderabadi Chicken Biryani (Large)". */
+export function dishMatches(dishName: string, phrase: string): boolean {
+  return ` ${dishWords(dishName).join(" ")} `.includes(` ${phrase} `);
+}
+
+/**
+ * Dishes the user named: two-word phrases that are part of a real dish name ("10 paneer biryanis" -> "paneer biryani").
+ * Generic requests ("a paneer dish") give nothing. Dishes the user wants out ("remove the pav bhaji") don't count, and
+ * neither does anything once the user leaves the choice to Genie ("chicken biryani or something similar").
+ */
+export function namedDishes(message: string, dishNames: string[]): string[] {
+  const t = message.toLowerCase();
+  if (/\b(or (something|anything|whatever|similar|any)|you (choose|pick|decide)|your choice|surprise me)\b/.test(t)) return [];
+  const menu = [...new Set(dishNames.map((n) => ` ${dishWords(n).join(" ")} `))];
+  const out: string[] = [];
+  // clause by clause, so "veg, paneer ..." never joins words across a comma
+  for (const clause of t.split(/[,.;!?\n]+/)) {
+    const words = dishWords(clause);
+    for (let i = 0; i + 1 < words.length; i++) {
+      const phrase = `${words[i]} ${words[i + 1]}`;
+      if (out.includes(phrase) || !menu.some((n) => n.includes(` ${phrase} `))) continue;
+      const before = words.slice(Math.max(0, i - 4), i).join(" ");
+      if (/\b(remove|delete|drop|no|not|without|except|avoid|instead of|other than|anything but|swap|replace|change|something like|similar to)( (the|my|that|thi|a|an|any))?( [a-z]+)?$/.test(before)) continue;
+      out.push(phrase);
+    }
+  }
+  return out;
+}
+
 /** A clear "yes" to the last preview. Anything that also asks for a change is NOT a yes. */
 export function isAffirmative(message: string, answering = ""): boolean {
   const t = message.toLowerCase().trim();

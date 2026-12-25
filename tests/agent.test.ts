@@ -22,6 +22,7 @@ vi.mock("@/lib/llm", () => ({
 }));
 
 const { runGenie } = await import("@/lib/agent");
+const { dishMatches, namedDishes } = await import("@/lib/constraints");
 
 let db: Db;
 beforeAll(async () => {
@@ -70,6 +71,47 @@ describe("Genie guards", () => {
     ]);
     expect(events.find((e) => e.type === "blocked")?.reason).toMatch(/swap out the paneer/);
     expect(events.filter((e) => e.type === "tool_result" && e.name === "add_to_cart" && e.ok)).toHaveLength(1);
+  });
+
+  it("won't put a substitute in the cart for a dish the user named until they agree to one", async () => {
+    const { user, token } = await makeUser({ diet: "veg", city: "Bengaluru", budget: 5000 });
+    const pick = async (where: string) => (await db.query(
+      `SELECT d.id FROM dishes d JOIN restaurants r ON r.id=d.restaurant_id WHERE r.city='Bengaluru' AND r.is_open AND d.veg_type='veg' AND ${where} ORDER BY d.id LIMIT 1`,
+    ))[0].id as string;
+    const other = await pick("d.name ILIKE 'Kadai Paneer%'");
+    const added = (ev: any[]) => ev.filter((e) => e.type === "tool_result" && e.name === "add_to_cart" && e.ok).length;
+    const ask = "order 10 paneer biryanis for the office";
+
+    script.push(await menuStep(other), { parts: [fc("add_to_cart", { dish_id: other, quantity: 10 })] }, { parts: [{ text: "No paneer biryani right now. Kadai Paneer or Veg Dum Biryani instead?" }] });
+    const t1 = await turn(user, token, [{ role: "user", text: ask }]);
+    expect(t1.find((e) => e.type === "blocked")?.reason).toMatch(/asked for paneer biryani; Kadai Paneer.* different dish/);
+    expect(added(t1)).toBe(0);
+
+    // once Genie has asked, the user's pick goes through, also when they repeat the dish they first wanted
+    for (const answer of ["kadai paneer is fine", "you choose", "if paneer biryani isn't available then the first one"]) {
+      script.push(await menuStep(other), { parts: [fc("add_to_cart", { dish_id: other, replace_cart: true })] }, { parts: [{ text: "Added." }] });
+      const t2 = await turn(user, token, [{ role: "user", text: ask }, { role: "assistant", text: textOf(t1) }, { role: "user", text: answer }]);
+      expect([answer, added(t2)]).toEqual([answer, 1]);
+    }
+
+    // a generic request is Genie's choice, and naming a dish that exists just works
+    for (const [text, id] of [["a nice paneer dish for dinner", other], ["two masala dosas", await pick("d.name ILIKE 'Masala Dosa%'")]]) {
+      script.push(await menuStep(id), { parts: [fc("add_to_cart", { dish_id: id, replace_cart: true })] }, { parts: [{ text: "Added." }] });
+      expect([text, added(await turn(user, token, [{ role: "user", text }]))]).toEqual([text, 1]);
+    }
+  });
+
+  it("reads which dishes a message names", () => {
+    const menu = ["Paneer Biryani (Large)", "Hyderabadi Chicken Biryani", "Pav Bhaji", "Masala Dosa", "Gulab Jamun", "Veg Hakka Noodles"];
+    expect(namedDishes("order 10 paneer biryanis for the office", menu)).toEqual(["paneer biryani"]);
+    expect(namedDishes("chicken biryani for two", menu)).toEqual(["chicken biryani"]);
+    expect(namedDishes("I'd like masala dosa and gulab jamun", menu)).toEqual(["masala dosa", "gulab jamun"]);
+    expect(namedDishes("remove the pav bhaji and add a masala dosa", menu)).toEqual(["masala dosa"]);
+    for (const none of ["a paneer dish", "something like masala dosa", "chicken biryani or something similar", "no pav bhaji please", "veg, paneer, spicy", "yes"]) {
+      expect([none, namedDishes(none, menu)]).toEqual([none, []]);
+    }
+    expect(dishMatches("Hyderabadi Chicken Biryani (Combo)", "chicken biryani")).toBe(true);
+    expect(dishMatches("Chicken Kathi Roll", "chicken biryani")).toBe(false);
   });
 
   it("blocks place_order in the same turn as preview_order, even if the model tries", async () => {
