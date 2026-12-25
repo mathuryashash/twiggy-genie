@@ -54,6 +54,39 @@ describe("model client", () => {
     expect(events.at(-1)).toMatchObject({ type: "done", model: "stall-b" });
   });
 
+  it("gives up early on a Gemini model that never starts, but not on one that pauses or on a slow fallback", async () => {
+    process.env.LLM_STALL_MS = "1000";
+    process.env.LLM_FIRST_BYTE_MS = "100";
+    process.env.GEMINI_MODELS = "silent-a,slow-b";
+    const calls: string[] = [];
+    const later = (ms: number, res: () => Response, signal: AbortSignal) => new Promise<Response>((resolve, reject) => {
+      const t = setTimeout(() => resolve(res()), ms);
+      signal.addEventListener("abort", () => { clearTimeout(t); reject(new DOMException("aborted", "AbortError")); });
+    });
+    vi.stubGlobal("fetch", async (url: string, init: any) => {
+      calls.push(url.match(/models\/([\w-]+):/)?.[1] ?? "fallback");
+      if (calls.at(-1) === "silent-a") return later(5000, () => ok("too late"), init.signal);
+      if (calls.at(-1) === "fallback") return later(300, () => sse([{ choices: [{ delta: { content: "hi" } }] }, "[DONE]"]), init.signal);
+      // answers at once, then pauses for longer than the first-byte limit
+      return new Response(new ReadableStream({
+        start(c) {
+          setTimeout(() => {
+            c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "hello" }] } }] })}\n\n`));
+            c.close();
+          }, 300);
+        },
+      }), { status: 200 });
+    });
+    const t = Date.now();
+    expect((await run()).at(-1)).toMatchObject({ type: "done", model: "slow-b" });
+    expect(calls).toEqual(["silent-a", "slow-b"]);
+    expect(Date.now() - t).toBeLessThan(900); // 100 ms on silent-a + 300 ms, not 1000 + 300
+
+    process.env.AI_GATEWAY_API_KEY = "k";
+    process.env.LLM_MODELS = "gateway:slow/fallback";
+    expect((await run()).at(-1)).toMatchObject({ type: "done", model: "gateway:slow/fallback" });
+  });
+
   it("puts a model that just stalled at the back of the line for the next calls", async () => {
     process.env.GEMINI_MODELS = "cool-a,cool-b";
     const calls: string[] = [];

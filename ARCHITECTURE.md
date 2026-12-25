@@ -66,7 +66,7 @@ Genie calls models over REST (`lib/llm.ts`, no SDK) through a fallback chain:
 
 The fallbacks speak the OpenAI chat-completions format, so `lib/llm.ts` translates Genie's Gemini-format conversation (function calls and results paired by id) and streams the answer back in the same shape; the agent doesn't know which model answered (the trace shows it). If a turn moves from another model back to Gemini, the earlier function calls get Google's documented placeholder thought signature.
 
-A model is skipped and the next one tried when it is overloaded (429/5xx, retried with backoff for up to 20 s), goes silent for 15 s, or answers with nothing at all. A model that is out of its daily quota or credit, not in the plan, or gone (401/402/403/404) is skipped for an hour instead of being retried on every call. The MCP server needs no model at all.
+A model is skipped and the next one tried when it is overloaded (429/5xx, retried with backoff for up to 20 s), goes silent, or answers with nothing at all. Silent means 6 s without a first byte for Gemini (it normally starts in 0.6-3.4 s; on the free tier the first model now and then never starts, about 13 times in a 45-conversation eval), and 15 s for the slower fallbacks or for a pause in the middle of an answer. A model that is out of its daily quota or credit, not in the plan, or gone (401/402/403/404) is skipped for an hour instead of being retried on every call. The MCP server needs no model at all.
 
 ## The confirmation flow (why the id lives in code)
 

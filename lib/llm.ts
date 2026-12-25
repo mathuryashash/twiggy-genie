@@ -129,6 +129,9 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
   // about this request (bad request) skips that model for the rest of this call only.
   const deadline = Date.now() + Number(process.env.LLM_RETRY_BUDGET_MS ?? 20000);
   const stallMs = Number(process.env.LLM_STALL_MS ?? 15000); // no bytes for this long = stalled
+  // Gemini starts answering in 0.6-3.4 s or, on the free tier, now and then not at all: don't wait 15 s to find out.
+  // The fallback providers are slower to start and keep the full wait.
+  const firstByteMs = Math.min(stallMs, Number(process.env.LLM_FIRST_BYTE_MS ?? 6000));
   const skipThisCall = new Set<string>();
   let lastError = "";
   let lastEmpty: LlmEvent | null = null;
@@ -158,7 +161,8 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
       const ctrl = new AbortController();
       const onAbort = () => ctrl.abort();
       opts.signal?.addEventListener("abort", onAbort, { once: true });
-      let timer = setTimeout(() => ctrl.abort(), stallMs);
+      const startMs = entry.provider === "gemini" ? firstByteMs : stallMs;
+      let timer = setTimeout(() => ctrl.abort(), startMs);
       const kick = () => {
         clearTimeout(timer);
         timer = setTimeout(() => ctrl.abort(), stallMs);
@@ -168,9 +172,10 @@ export async function* generate(opts: GenerateOpts): AsyncGenerator<LlmEvent> {
         let res: Response;
         try {
           res = await fetch(req.url, { ...req.init, signal: ctrl.signal });
+          kick(); // it is answering: from here on only a pause of stallMs counts as stalled
         } catch (e: any) {
           if (opts.signal?.aborted) throw e;
-          lastError = note(`${entry.id}: ${ctrl.signal.aborted ? `no response in ${stallMs / 1000}s` : (e?.message ?? e)}`);
+          lastError = note(`${entry.id}: ${ctrl.signal.aborted ? `no response in ${startMs / 1000}s` : (e?.message ?? e)}`);
           cool(entry.id);
           continue;
         }

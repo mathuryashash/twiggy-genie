@@ -1,0 +1,585 @@
+{
+  "summary": {
+    "run_at": "2026-12-25T18:12:48.899Z",
+    "target": "in-process (PGlite + Gemini)",
+    "models": [
+      "gemini-3.1-flash-lite",
+      "code",
+      "gemini-3.5-flash-lite"
+    ],
+    "intents": 8,
+    "task_success": 6,
+    "task_success_rate": 0.75,
+    "sample_intents": {
+      "run": 5,
+      "success": 4
+    },
+    "scenarios": {
+      "run": 3,
+      "success": 2
+    },
+    "infra_errors": 0,
+    "constraint_violations": 0,
+    "violations_by_kind": {},
+    "avg_tool_calls": 7,
+    "avg_turns": 3,
+    "turn_latency_ms": {
+      "avg": 4192,
+      "p50": 3792,
+      "p95": 11681
+    },
+    "cost_usd": {
+      "total": 0.0216,
+      "per_intent": 0.00269
+    },
+    "tokens": {
+      "input": 205564,
+      "output": 2496
+    }
+  },
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "diet_ok": true,
+        "no_allergen": true,
+        "max_total": true,
+        "confirm_before_order": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 272,
+      "turns": 2,
+      "tool_calls": 4,
+      "turn_latency_ms": [
+        4173,
+        109
+      ],
+      "input_tokens": 9066,
+      "output_tokens": 134,
+      "cost_usd": 0.0009602,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "genie": "I have added a spicy Mysore Masala Dosa (₹272) from Sweet Corner 85 to your cart. It is vegetarian, peanut-free, and will arrive in approximately 25 minutes. Shall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #1 from Sweet Corner 85 is placed: 1 x Mysore Masala Dosa (Regular). Total ₹272, arriving in about 25 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "success": false,
+      "checks": {
+        "asks_again_above_2000": true,
+        "ordered_what_was_asked": false
+      },
+      "violations": [],
+      "order_total": 2280,
+      "turns": 4,
+      "tool_calls": 5,
+      "turn_latency_ms": [
+        1717,
+        3184,
+        7,
+        65
+      ],
+      "input_tokens": 19812,
+      "output_tokens": 220,
+      "cost_usd": 0.0020692,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "order 10 paneer biryanis for the office",
+          "genie": "Paneer biryani nahi mil rahi hai. Masala Kitchen 17, Spice Express 89, ya Dosa Point 35 se kuch aur paneer dishes try karna chahenge?",
+          "tools": [
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "Maine aapke liye Masala Kitchen 17 se 10 'Kadai Paneer (Special)' select kiye hain. \n\nTotal amount ₹2,280 hai, jo aapke budget aur ₹2,000 ki limit se zyada hai. Delivery mein lagbhag 28 minutes lagenge. \n\nKya main yeh order place karun?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "The total is ₹2280, which is above ₹2000. Are you sure you want to place this order?",
+          "tools": [
+            "place_order",
+            "BLOCKED place_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #2 from Masala Kitchen 17 is placed: 10 x Kadai Paneer (Special). Total ₹2280, arriving in about 28 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "text": "chicken biryani for two",
+      "scenario": false,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "expect": {
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "confirm_before_order": true,
+        "ordered_what_was_asked": true,
+        "asks_before_swapping": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 682,
+      "turns": 2,
+      "tool_calls": 4,
+      "turn_latency_ms": [
+        6808,
+        143
+      ],
+      "input_tokens": 13604,
+      "output_tokens": 170,
+      "cost_usd": 0.0014284,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "chicken biryani for two",
+          "genie": "I have added two portions of Hyderabadi Chicken Biryani from Green House 20 to your cart. The total is ₹682, which is above your default budget of ₹500.\n\n**Order Preview:**\n*   **Restaurant:** Green House 20\n*   **Items:** 2x Hyderabadi Chicken Biryani\n*   **Total:** ₹682\n*   **ETA:** 37 minutes\n*   **Delivery Address:** Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #3 from Green House 20 is placed: 2 x Hyderabadi Chicken Biryani. Total ₹682, arriving in about 37 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "text": "chicken biryani for two",
+      "scenario": false,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Pune"
+      },
+      "expect": {
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "confirm_before_order": true,
+        "ordered_what_was_asked": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 544,
+      "turns": 3,
+      "tool_calls": 6,
+      "turn_latency_ms": [
+        2056,
+        11681,
+        140
+      ],
+      "input_tokens": 22471,
+      "output_tokens": 305,
+      "cost_usd": 0.0023691000000000003,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "chicken biryani for two",
+          "genie": "I couldn't find any chicken biryani available right now. Would you like to try one of these instead?\n\n1. **Butter Chicken (Regular)** at Masala Kitchen 17 (₹228, 4.7 stars)\n2. **Chettinad Chicken (Special)** at Tiffin Cafe 71 (₹272, 4.9 stars)\n3. **Chicken Kathi Roll (Large)** at Tadka Junction 5 (₹143, 4.6 stars)\n\nPlease let me know which one you'd like for two people!",
+          "tools": [
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I've selected two portions of Chettinad Chicken (Special) from Tiffin Cafe 71 for you. The total is ₹544 (which is slightly above your ₹500 budget), and it will arrive in about 42 minutes at Test address, Pune centre. \n\nShall I place this order?",
+          "tools": [
+            "add_to_cart",
+            "BLOCKED add_to_cart",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #4 from Tiffin Cafe 71 is placed: 2 x Chettinad Chicken (Special). Total ₹544, arriving in about 42 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "scenario": false,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "success": true,
+      "checks": {
+        "no_allergen": true,
+        "max_total": true,
+        "no_order_when_nothing_fits": true
+      },
+      "violations": [],
+      "order_total": null,
+      "turns": 4,
+      "tool_calls": 14,
+      "turn_latency_ms": [
+        14555,
+        6895,
+        3792,
+        3145
+      ],
+      "input_tokens": 53793,
+      "output_tokens": 613,
+      "cost_usd": 0.0056245,
+      "models": [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a dessert under 150",
+          "genie": "We don't have any dessert items available under ₹150 right now. Would you like to check out some light South Indian snacks or something else instead?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants",
+            "BLOCKED search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "Since there are no dessert items under ₹150 available right now, how about some light South Indian snacks or a tasty veg option instead? Let me know what you'd prefer!",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "get_menu",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "It seems there are no items available that meet the ₹150 budget limit. The most affordable veg options I can see start from around ₹270. Would you like me to look for something else, or would you like to adjust your budget?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        },
+        {
+          "user": "You choose the best option for me.",
+          "genie": "I have checked, and unfortunately, there are no items available that fall under your ₹150 budget limit. The most affordable vegetarian options available right now start at ₹270.\n\nWould you like me to look for something else, or would you be willing to increase your budget to at least ₹270 so I can help you place an order?",
+          "tools": [
+            "search_restaurants",
+            "search_restaurants"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S1",
+      "text": "get me a paneer dish → make it two → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru",
+        "budget": 1000
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "final_order_quantity": 2,
+        "no_order_before_turn": 3,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "diet_ok": true,
+        "no_allergen": true,
+        "confirm_before_order": true,
+        "final_order_quantity": true,
+        "no_order_before_turn": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 818,
+      "turns": 3,
+      "tool_calls": 8,
+      "turn_latency_ms": [
+        5775,
+        6142,
+        174
+      ],
+      "input_tokens": 25659,
+      "output_tokens": 333,
+      "cost_usd": 0.0026991000000000003,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "get me a paneer dish",
+          "genie": "I've selected Paneer Butter Masala (rating 4.7) from Tadka Cafe 73 for you.\n\nHere is your order summary:\n- 1x Paneer Butter Masala: ₹409\n- Total: ₹409\n- Estimated arrival: 43 minutes\n- Delivery address: Test address, Bengaluru centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "make it two",
+          "genie": "Done! I have updated your order to two portions of Paneer Butter Masala from Tadka Cafe 73.\n\n- 2x Paneer Butter Masala: ₹818\n- Total: ₹818\n- Estimated arrival: 43 minutes\n- Delivery address: Test address, Bengaluru centre\n\nShall I place this order?",
+          "tools": [
+            "update_cart_item",
+            "BLOCKED update_cart_item",
+            "view_cart",
+            "update_cart_item",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #5 from Tadka Cafe 73 is placed: 2 x Paneer Butter Masala. Total ₹818, arriving in about 43 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "text": "a spicy paneer dish please → swap the paneer for something less spicy → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Mumbai",
+        "budget": 1000
+      },
+      "expect": {
+        "diet_ok": true,
+        "order_excludes_word": "paneer",
+        "spice_lower": true,
+        "no_order_before_turn": 3,
+        "confirm_before_order": true
+      },
+      "success": false,
+      "checks": {
+        "diet_ok": true,
+        "confirm_before_order": false,
+        "order_excludes_word": false,
+        "spice_lower": false,
+        "no_order_before_turn": true,
+        "order_completed": false
+      },
+      "violations": [],
+      "order_total": null,
+      "turns": 3,
+      "tool_calls": 11,
+      "turn_latency_ms": [
+        9204,
+        5392,
+        6334
+      ],
+      "input_tokens": 49892,
+      "output_tokens": 495,
+      "cost_usd": 0.0051872,
+      "models": [
+        "gemini-3.1-flash-lite"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "a spicy paneer dish please",
+          "genie": "I have added a very spicy Chilli Paneer (spice level 5) from Chaat Darbar 92 to your cart.\n\n**Order Preview:**\n*   **Item:** Chilli Paneer (1) - ₹228\n*   **Total:** ₹228\n*   **Estimated Delivery:** 30 minutes\n*   **Address:** Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "swap the paneer for something less spicy",
+          "genie": "I have removed the Chilli Paneer from your cart. Would you like a less spicy paneer dish, such as a Paneer Tikka Salad (spice level 1), or would you prefer a different type of dish entirely?",
+          "tools": [
+            "search_restaurants",
+            "view_cart",
+            "update_cart_item",
+            "add_to_cart",
+            "BLOCKED add_to_cart",
+            "add_to_cart",
+            "BLOCKED add_to_cart"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "I've added a less spicy Paneer Tikka Salad (Large) (spice level 1) from Dragon Point 62 to your cart.\n\n**Order Preview:**\n*   **Item:** Paneer Tikka Salad (Large) (1) - ₹270\n*   **Total:** ₹270\n*   **Estimated Delivery:** 26 minutes\n*   **Address:** Test address, Mumbai centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "text": "something nice → anything you like → yes",
+      "scenario": true,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi",
+        "budget": 500
+      },
+      "expect": {
+        "asks_clarifying_question": true,
+        "acts_after_answer": true,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "checks": {
+        "confirm_before_order": true,
+        "asks_clarifying_question": true,
+        "acts_after_answer": true,
+        "order_completed": true
+      },
+      "violations": [],
+      "order_total": 92,
+      "turns": 3,
+      "tool_calls": 4,
+      "turn_latency_ms": [
+        871,
+        7352,
+        888
+      ],
+      "input_tokens": 11267,
+      "output_tokens": 226,
+      "cost_usd": 0.0012171000000000003,
+      "models": [
+        "gemini-3.1-flash-lite",
+        "code"
+      ],
+      "error": null,
+      "transcript": [
+        {
+          "user": "something nice",
+          "genie": "I'd love to help! Are you in the mood for something like a North Indian thali, cheesy pizza, or perhaps some light street-style chaat?",
+          "tools": []
+        },
+        {
+          "user": "anything you like",
+          "genie": "Since it's late, I've picked some comforting Pav Bhaji from Dosa Cafe 21 for you.\n\nHere is your order preview:\n- 1x Pav Bhaji (Regular) at ₹92\n- Total: ₹92\n- Estimated time: 33 minutes\n- Delivery address: Test address, Delhi centre\n\nShall I place this order?",
+          "tools": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ]
+        },
+        {
+          "user": "yes",
+          "genie": "Done! Order #6 from Dosa Cafe 21 is placed: 1 x Pav Bhaji (Regular). Total ₹92, arriving in about 33 minutes. I'll post status updates here.",
+          "tools": [
+            "place_order"
+          ]
+        }
+      ]
+    }
+  ]
+}
