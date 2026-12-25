@@ -1,0 +1,658 @@
+{
+  "run_at": "2026-12-25T14:38:39.450Z",
+  "quick": false,
+  "setup": {
+    "instances": 4,
+    "db_pool_per_instance": 3,
+    "postgres": "local 18, fresh cluster, via TCP proxy",
+    "model": "mock (OpenAI-compatible), ~120 ms per call",
+    "sim_speed": 30
+  },
+  "totals": {
+    "requests": 48139,
+    "orders": 7446,
+    "previews": 7456,
+    "eval_users": 495,
+    "model_calls": 2699
+  },
+  "windows": [
+    {
+      "window": "cold_start",
+      "requests": 20,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 1293,
+      "p95_ms": 1361,
+      "p99_ms": 1361,
+      "chat_turns": 0,
+      "chat_ok": 0,
+      "chat_p95_ms": 0,
+      "failovers": 0,
+      "codes": {},
+      "_n": 20
+    },
+    {
+      "window": "ramp_25_users",
+      "requests": 11063,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 32,
+      "p95_ms": 104,
+      "p99_ms": 219,
+      "chat_turns": 0,
+      "chat_ok": 0,
+      "chat_p95_ms": 0,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 153
+      },
+      "_n": 11063
+    },
+    {
+      "window": "ramp_100_users",
+      "requests": 10447,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 234,
+      "p95_ms": 529,
+      "p99_ms": 1357,
+      "chat_turns": 0,
+      "chat_ok": 0,
+      "chat_p95_ms": 0,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 145
+      },
+      "_n": 10447
+    },
+    {
+      "window": "ramp_250_users",
+      "requests": 9383,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 627,
+      "p95_ms": 2075,
+      "p99_ms": 3127,
+      "chat_turns": 0,
+      "chat_ok": 0,
+      "chat_p95_ms": 0,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 139
+      },
+      "_n": 9383
+    },
+    {
+      "window": "ramp_drain",
+      "requests": 866,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 555,
+      "p95_ms": 1805,
+      "p99_ms": 1893,
+      "chat_turns": 0,
+      "chat_ok": 0,
+      "chat_p95_ms": 0,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 23
+      },
+      "_n": 866
+    },
+    {
+      "window": "race_storm",
+      "requests": 1760,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 643,
+      "p95_ms": 3055,
+      "p99_ms": 8630,
+      "chat_turns": 0,
+      "chat_ok": 0,
+      "chat_p95_ms": 0,
+      "failovers": 0,
+      "codes": {
+        "CART_HAS_OTHER_RESTAURANT": 200,
+        "BAD_QUANTITY": 280,
+        "CONFIRMATION_ALREADY_USED": 360,
+        "ALREADY_CANCELLED": 160,
+        "CART_CHANGED": 6
+      },
+      "_n": 1760
+    },
+    {
+      "window": "chat_load",
+      "requests": 3361,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 264,
+      "p95_ms": 1183,
+      "p99_ms": 1945,
+      "chat_turns": 563,
+      "chat_ok": 563,
+      "chat_p95_ms": 4860,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 39
+      },
+      "_n": 3361
+    },
+    {
+      "window": "fail_baseline",
+      "requests": 1891,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 445,
+      "p95_ms": 3296,
+      "p99_ms": 6504,
+      "chat_turns": 75,
+      "chat_ok": 75,
+      "chat_p95_ms": 6745,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 24
+      },
+      "_n": 1891
+    },
+    {
+      "window": "fail_model_primary_503",
+      "requests": 2422,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 290,
+      "p95_ms": 1203,
+      "p99_ms": 1602,
+      "chat_turns": 148,
+      "chat_ok": 148,
+      "chat_p95_ms": 4118,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 33
+      },
+      "_n": 2422
+    },
+    {
+      "window": "fail_model_primary_stall",
+      "requests": 1286,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 323,
+      "p95_ms": 2138,
+      "p99_ms": 5429,
+      "chat_turns": 70,
+      "chat_ok": 70,
+      "chat_p95_ms": 8455,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 13
+      },
+      "_n": 1286
+    },
+    {
+      "window": "fail_model_primary_empty",
+      "requests": 92,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 6174,
+      "p95_ms": 18945,
+      "p99_ms": 21069,
+      "chat_turns": 9,
+      "chat_ok": 9,
+      "chat_p95_ms": 23413,
+      "failovers": 3,
+      "codes": {
+        "ORDER_NOT_FOUND": 2
+      },
+      "_n": 95
+    },
+    {
+      "window": "fail_all_models_down",
+      "requests": 1544,
+      "infra_failures": 7,
+      "infra_failure_pct": 0.45,
+      "p50_ms": 368,
+      "p95_ms": 17717,
+      "p99_ms": 33624,
+      "chat_turns": 46,
+      "chat_ok": 45,
+      "chat_p95_ms": 47736,
+      "failovers": 23,
+      "codes": {
+        "CHAT_MODEL_UNAVAILABLE": 1,
+        "NET_TimeoutError": 6,
+        "ORDER_NOT_FOUND": 22
+      },
+      "_n": 1567
+    },
+    {
+      "window": "fail_models_recovered",
+      "requests": 551,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 467,
+      "p95_ms": 1634,
+      "p99_ms": 3259,
+      "chat_turns": 26,
+      "chat_ok": 26,
+      "chat_p95_ms": 15105,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 10
+      },
+      "_n": 551
+    },
+    {
+      "window": "fail_db_latency_50ms",
+      "requests": 176,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 11725,
+      "p95_ms": 17295,
+      "p99_ms": 18922,
+      "chat_turns": 10,
+      "chat_ok": 10,
+      "chat_p95_ms": 23196,
+      "failovers": 18,
+      "codes": {
+        "ORDER_NOT_FOUND": 3
+      },
+      "_n": 194
+    },
+    {
+      "window": "fail_db_connections_cut",
+      "requests": 2538,
+      "infra_failures": 0,
+      "infra_failure_pct": 0,
+      "p50_ms": 232,
+      "p95_ms": 1970,
+      "p99_ms": 7722,
+      "chat_turns": 163,
+      "chat_ok": 163,
+      "chat_p95_ms": 21043,
+      "failovers": 0,
+      "codes": {
+        "TEMPORARILY_UNAVAILABLE": 7,
+        "ORDER_NOT_FOUND": 42
+      },
+      "_n": 2538
+    },
+    {
+      "window": "fail_postgres_restart",
+      "requests": 739,
+      "infra_failures": 5,
+      "infra_failure_pct": 0.68,
+      "p50_ms": 439,
+      "p95_ms": 6535,
+      "p99_ms": 7089,
+      "chat_turns": 68,
+      "chat_ok": 63,
+      "chat_p95_ms": 7828,
+      "failovers": 0,
+      "codes": {
+        "ORDER_NOT_FOUND": 12,
+        "CHAT_MODEL_UNAVAILABLE": 5,
+        "TEMPORARILY_UNAVAILABLE": 9
+      },
+      "_n": 739
+    }
+  ],
+  "ops_at_peak": [
+    {
+      "op": "search_restaurants",
+      "n": 1725,
+      "p50_ms": 634,
+      "p95_ms": 2214,
+      "infra_failures": 0
+    },
+    {
+      "op": "track_order",
+      "n": 1506,
+      "p50_ms": 610,
+      "p95_ms": 1987,
+      "infra_failures": 0
+    },
+    {
+      "op": "add_to_cart",
+      "n": 1464,
+      "p50_ms": 664,
+      "p95_ms": 2001,
+      "infra_failures": 0
+    },
+    {
+      "op": "view_cart",
+      "n": 1457,
+      "p50_ms": 601,
+      "p95_ms": 1772,
+      "infra_failures": 0
+    },
+    {
+      "op": "preview_order",
+      "n": 1420,
+      "p50_ms": 613,
+      "p95_ms": 2001,
+      "infra_failures": 0
+    },
+    {
+      "op": "place_order",
+      "n": 1394,
+      "p50_ms": 616,
+      "p95_ms": 2050,
+      "infra_failures": 0
+    },
+    {
+      "op": "cancel_order",
+      "n": 267,
+      "p50_ms": 611,
+      "p95_ms": 1785,
+      "infra_failures": 0
+    },
+    {
+      "op": "eval_token",
+      "n": 150,
+      "p50_ms": 1096,
+      "p95_ms": 3256,
+      "infra_failures": 0
+    }
+  ],
+  "ops_overall": [
+    {
+      "op": "search_restaurants",
+      "n": 7859,
+      "p50_ms": 252,
+      "p95_ms": 1808,
+      "infra_failures": 0
+    },
+    {
+      "op": "add_to_cart",
+      "n": 7797,
+      "p50_ms": 309,
+      "p95_ms": 1780,
+      "infra_failures": 2
+    },
+    {
+      "op": "track_order",
+      "n": 7562,
+      "p50_ms": 215,
+      "p95_ms": 1428,
+      "infra_failures": 1
+    },
+    {
+      "op": "place_order",
+      "n": 7347,
+      "p50_ms": 285,
+      "p95_ms": 1569,
+      "infra_failures": 1
+    },
+    {
+      "op": "view_cart",
+      "n": 7033,
+      "p50_ms": 219,
+      "p95_ms": 1374,
+      "infra_failures": 2
+    },
+    {
+      "op": "preview_order",
+      "n": 6993,
+      "p50_ms": 260,
+      "p95_ms": 1486,
+      "infra_failures": 0
+    },
+    {
+      "op": "cancel_order",
+      "n": 1515,
+      "p50_ms": 258,
+      "p95_ms": 1435,
+      "infra_failures": 0
+    },
+    {
+      "op": "chat_turn",
+      "n": 1178,
+      "p50_ms": 1793,
+      "p95_ms": 12108,
+      "infra_failures": 6
+    },
+    {
+      "op": "eval_token",
+      "n": 495,
+      "p50_ms": 578,
+      "p95_ms": 3590,
+      "infra_failures": 0
+    },
+    {
+      "op": "sse_connect",
+      "n": 360,
+      "p50_ms": 1408,
+      "p95_ms": 18984,
+      "infra_failures": 0
+    },
+    {
+      "op": "failover",
+      "n": 44,
+      "p50_ms": 13181,
+      "p95_ms": 25925,
+      "infra_failures": 44
+    }
+  ],
+  "phase_seconds": {
+    "cold_start": 1,
+    "ramp": 108,
+    "race_storm": 15,
+    "chat_load": 43,
+    "failures": 253
+  },
+  "error_samples": {
+    "NET_TimeoutError": [
+      {
+        "status": 0,
+        "body": "TimeoutError"
+      },
+      {
+        "status": 0,
+        "body": "TimeoutError"
+      },
+      {
+        "status": 0,
+        "body": "TimeoutError"
+      }
+    ]
+  },
+  "findings": {
+    "isolationProbes": 660,
+    "isolationBreaches": 0,
+    "chatTurns": 1178,
+    "chatOrderWithoutYes": 0,
+    "chatYesNotHonoured": 0,
+    "chatModelUnavailable": 6,
+    "chatOrders": 469,
+    "chatModels": {
+      "compat:mock-primary": 472,
+      "code": 469,
+      "compat:mock-backup": 237
+    },
+    "sseConnections": 360,
+    "sseEvents": 437,
+    "sseFailures": 2,
+    "sseFailureReasons": {
+      "ECONNRESET": 2
+    },
+    "races": {
+      "attackers": 40,
+      "mixedCartAccepted": 0,
+      "maxQuantitySeen": 16,
+      "doublePlaceWinners": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "cancelWinners": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "placeDuringAddLostItems": 0,
+      "doublePlaceRunsWithMoreThanOneOrder": 0,
+      "doublePlaceRuns": 40,
+      "cancelRunsWithMoreThanOneSuccess": 0
+    },
+    "coldStart": {
+      "instances": 4,
+      "requests": 20,
+      "ok": 20,
+      "statuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "ms": 1373
+    },
+    "maxDbConnections": 14
+  },
+  "crashes": [],
+  "invariants": [
+    {
+      "name": "one_restaurant_per_order",
+      "rule": "every dish in an order comes from the order's restaurant",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "no_unsafe_dish_ordered",
+      "rule": "no order contains a dish that breaks the user's diet or allergens",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "open_restaurant_same_city",
+      "rule": "orders only from open restaurants in the user's city",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "quantity_within_limit",
+      "rule": "every ordered quantity is 1..20",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "total_matches_items",
+      "rule": "order total = sum of price x quantity, and equals the preview total",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "order_matches_its_preview",
+      "rule": "an order is exactly the preview the user confirmed (same user, same items, id used once, not expired)",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "cart_one_restaurant",
+      "rule": "no cart ever holds dishes from two restaurants",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "cart_quantity_within_limit",
+      "rule": "no cart line above 20",
+      "violations": 0,
+      "examples": []
+    },
+    {
+      "name": "seed_complete",
+      "rule": "the dataset is loaded exactly once (120 restaurants, 3000 dishes, 2 demo users)",
+      "violations": 0,
+      "examples": []
+    }
+  ]
+}
